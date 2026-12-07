@@ -1,0 +1,2609 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>三体・天球立体水準儀 | TRISOLARIS CELESTIAL LEVEL</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Shippori+Mincho:wght@500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Three.js r128 CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <style>
+    :root {
+      --bg-deep: #02040a;
+      --cyan: #4fd1ff;
+      --gold: #ffbe55;
+      --crimson: #ff4d7d;
+      --emerald: #34c759;
+      --glass-bg: rgba(7, 11, 24, 0.58);
+      --glass-border: rgba(168, 200, 255, 0.16);
+      --glass-hi: rgba(255, 255, 255, 0.09);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: #eaf0ff;
+      font-family: 'Zen Kaku Gothic New', sans-serif;
+      touch-action: none;
+    }
+
+    .font-mincho { font-family: 'Shippori Mincho', serif; }
+    .font-space { font-family: 'Space Grotesk', sans-serif; }
+    .font-mono-tech { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+
+    /* AR Camera Video Behind Canvas */
+    #ar-video {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+      display: none;
+      background: #000;
+    }
+    body.ar-active #ar-video { display: block; }
+
+    /* Fullscreen WebGL Canvas */
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      cursor: grab;
+    }
+    #canvas-container:active { cursor: grabbing; }
+    #canvas-container canvas { display: block; width: 100%; height: 100%; }
+
+    /* Glass Surfaces */
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px) saturate(150%);
+      -webkit-backdrop-filter: blur(18px) saturate(150%);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.48), inset 0 1px 0 var(--glass-hi);
+    }
+    .glass-pill {
+      background: rgba(9, 14, 30, 0.66);
+      backdrop-filter: blur(16px) saturate(145%);
+      -webkit-backdrop-filter: blur(16px) saturate(145%);
+      border: 1px solid rgba(168, 200, 255, 0.16);
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    /* Safe Area */
+    .safe-top {
+      padding-top: max(10px, env(safe-area-inset-top));
+      padding-left: max(10px, env(safe-area-inset-left));
+      padding-right: max(10px, env(safe-area-inset-right));
+    }
+    .safe-bottom {
+      padding-bottom: max(12px, env(safe-area-inset-bottom));
+      padding-left: max(10px, env(safe-area-inset-left));
+      padding-right: max(10px, env(safe-area-inset-right));
+    }
+
+    /* Zen Mode */
+    .hud-transition {
+      transition: opacity 0.4s cubic-bezier(0.22, 1, 0.36, 1), transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.zen-mode .hud-hideable {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transform: translateY(-10px);
+    }
+    body.zen-mode .hud-hideable-bottom {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transform: translateY(16px);
+    }
+    body.zen-mode .hud-hideable-left {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transform: translateX(-16px);
+    }
+
+    /* Resonance Glow States on Top Telemetry */
+    @keyframes crimsonPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 77, 125, 0.45); border-color: rgba(255, 95, 145, 0.72); }
+      50% { box-shadow: 0 0 22px 3px rgba(255, 77, 125, 0.65); border-color: rgba(255, 160, 190, 0.9); }
+    }
+    @keyframes emeraldPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(52, 199, 89, 0.45); border-color: rgba(52, 199, 89, 0.72); }
+      50% { box-shadow: 0 0 22px 3px rgba(52, 199, 89, 0.65); border-color: rgba(120, 240, 150, 0.9); }
+    }
+    .res-crimson { animation: crimsonPulse 1.5s infinite ease-in-out; }
+    .res-emerald { animation: emeraldPulse 1.5s infinite ease-in-out; }
+
+    /* Custom Range Sliders */
+    input[type="range"].cosmic-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(148, 178, 235, 0.22);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].cosmic-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      background: #eef6ff;
+      border: 2px solid var(--slider-accent, #4fd1ff);
+      box-shadow: 0 0 12px var(--slider-accent, rgba(79, 209, 255, 0.65));
+      cursor: pointer;
+    }
+    input[type="range"].cosmic-slider::-moz-range-thumb {
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      background: #eef6ff;
+      border: 2px solid var(--slider-accent, #4fd1ff);
+      box-shadow: 0 0 12px var(--slider-accent, rgba(79, 209, 255, 0.65));
+      cursor: pointer;
+    }
+
+    /* Toggle Switch */
+    .toggle-switch {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      border-radius: 999px;
+      background: rgba(148, 178, 235, 0.22);
+      border: 1px solid rgba(168, 200, 255, 0.2);
+      transition: background 0.25s ease, border-color 0.25s ease;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .toggle-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #dbe8ff;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s ease;
+    }
+    .toggle-switch.active {
+      background: rgba(79, 209, 255, 0.36);
+      border-color: rgba(79, 209, 255, 0.75);
+    }
+    .toggle-switch.active::after {
+      transform: translateX(20px);
+      background: #4fd1ff;
+      box-shadow: 0 0 10px rgba(79, 209, 255, 0.85);
+    }
+
+    /* Settings Drawer */
+    #settings-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 4, 12, 0.56);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      z-index: 40;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+    #settings-backdrop.open { opacity: 1; pointer-events: auto; }
+
+    #settings-drawer {
+      position: fixed;
+      left: 50%;
+      bottom: 0;
+      transform: translate(-50%, 104%);
+      width: 100%;
+      max-width: 540px;
+      max-height: 82vh;
+      z-index: 50;
+      border-radius: 26px 26px 0 0;
+      background: rgba(8, 13, 28, 0.90);
+      backdrop-filter: blur(26px) saturate(160%);
+      -webkit-backdrop-filter: blur(26px) saturate(160%);
+      border: 1px solid rgba(168, 200, 255, 0.2);
+      border-bottom: none;
+      box-shadow: 0 -16px 56px rgba(0, 0, 0, 0.65);
+      transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #settings-drawer.open { transform: translate(-50%, 0%); }
+    .drawer-scroll {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
+
+    /* 2D Tilt Pad */
+    #tilt-pad {
+      position: relative;
+      width: 128px;
+      height: 128px;
+      border-radius: 50%;
+      background: radial-gradient(circle at center, rgba(79, 209, 255, 0.14) 0%, rgba(11, 19, 40, 0.88) 70%);
+      border: 1px solid rgba(148, 195, 255, 0.32);
+      box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.65);
+      touch-action: none;
+      cursor: crosshair;
+      flex-shrink: 0;
+    }
+    #tilt-pad-puck {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(circle at 35% 35%, #ffffff 0%, #4fd1ff 55%, #167ca8 100%);
+      box-shadow: 0 0 14px rgba(79, 209, 255, 0.9);
+      pointer-events: none;
+    }
+    #tilt-pad-puck.level-glow {
+      background: radial-gradient(circle at 35% 35%, #ffffff 0%, #34c759 55%, #147a32 100%);
+      box-shadow: 0 0 16px rgba(52, 199, 89, 0.95);
+    }
+
+    /* Active Button States */
+    .focus-btn.active {
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+    .preset-btn.active, .seg-btn.active {
+      background: rgba(79, 209, 255, 0.22);
+      border-color: rgba(79, 209, 255, 0.65);
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <!-- Rear AR Camera Video -->
+  <video id="ar-video" playsinline muted autoplay aria-hidden="true"></video>
+
+  <!-- Fullscreen 3D Canvas -->
+  <div id="canvas-container" aria-label="三体・天球立体水準儀 3Dビュー"></div>
+
+  <!-- Top Astronomical HUD -->
+  <header class="fixed top-0 left-0 right-0 z-20 safe-top pointer-events-none">
+    <div class="max-w-7xl mx-auto flex items-start justify-between gap-2">
+      <!-- Left Instrument Card: Title + Primary Level Readout + ±5° Plane Resonance Gauge -->
+      <div id="hud-left-card" class="glass-panel rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 pointer-events-auto hud-transition hud-hideable max-w-[64vw] sm:max-w-sm">
+        <div class="flex items-baseline justify-between gap-2">
+          <div class="flex items-baseline gap-1.5">
+            <h1 class="font-mincho text-xs sm:text-sm font-semibold tracking-wider text-white">三体・天球立体水準儀</h1>
+            <span class="hidden sm:inline font-space text-[9px] tracking-[0.2em] text-sky-300/75 uppercase">CELESTIAL LEVEL</span>
+          </div>
+          <span id="hud-preset-name" class="text-[10px] text-slate-300/85 truncate">カオス舞踏</span>
+        </div>
+
+        <!-- Primary Angle & Plane Diff Readout -->
+        <div class="mt-1.5 flex items-end gap-3">
+          <div>
+            <div id="hud-angle-label" class="text-[9px] text-slate-400 tracking-wide">スマホ傾斜</div>
+            <div class="flex items-baseline gap-0.5 leading-none">
+              <span id="hud-angle-val" class="font-mono-tech text-xl sm:text-2xl font-medium text-white">0.0</span>
+              <span id="hud-angle-unit" class="font-mono-tech text-xs text-sky-300">°</span>
+            </div>
+          </div>
+
+          <div class="h-7 w-px bg-white/10"></div>
+
+          <div class="flex-1 min-w-[96px]">
+            <div class="flex items-center justify-between text-[9px] text-slate-400">
+              <span>三体面差</span>
+              <span id="hud-plane-val" class="font-mono-tech text-[11px] font-medium text-slate-100">+0.0°</span>
+            </div>
+            <!-- ±5° Resonance Gauge Bar -->
+            <div class="mt-1 relative h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <!-- Center ±5° crimson-rainbow zone -->
+              <div class="absolute top-0 bottom-0 left-[44.4%] right-[44.4%] bg-gradient-to-r from-rose-500/50 via-amber-400/60 to-rose-500/50"></div>
+              <div id="hud-plane-marker" class="absolute top-0 bottom-0 w-1.5 -ml-[3px] rounded-full bg-white shadow-[0_0_8px_#fff] transition-all duration-75" style="left:50%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Resonance Tags -->
+        <div class="mt-1.5 flex items-center gap-1.5 flex-wrap">
+          <span id="tag-crimson" class="hidden items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-200 text-[9px] font-medium">
+            <span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>三体平面共鳴 (±5°)
+          </span>
+          <span id="tag-emerald" class="hidden items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/60 text-emerald-200 text-[9px] font-medium">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>水平共鳴 (0°)
+          </span>
+          <span id="hud-axes-mini" class="font-mono-tech text-[10px] text-slate-400">左右 0.0° · 前後 0.0°</span>
+        </div>
+      </div>
+
+      <!-- Right HUD Group: Earth Era Badge + Sensor + AR + Zen -->
+      <div class="flex flex-col items-end gap-1.5 pointer-events-auto hud-transition hud-hideable">
+        <div class="flex items-center gap-1.5">
+          <!-- Earth Era Badge -->
+          <div id="era-badge" class="glass-pill rounded-full px-2.5 py-1.5 flex items-center gap-1.5">
+            <span id="era-dot" class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]"></span>
+            <span id="era-main" class="font-mincho text-xs font-semibold text-amber-200">乱紀</span>
+            <span id="era-sub" class="hidden sm:inline text-[10px] text-slate-300/80">地球観測</span>
+          </div>
+
+          <!-- Sensor Button -->
+          <button id="btn-sensor-hud" type="button" class="glass-pill rounded-full px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-medium text-slate-100 hover:bg-white/10 active:scale-95 transition">
+            <span id="sensor-hud-dot" class="w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_#4fd1ff]"></span>
+            <span id="sensor-hud-label">仮想傾き</span>
+          </button>
+
+          <!-- AR Camera Toggle -->
+          <button id="btn-ar" type="button" title="ARカメラ" class="glass-pill rounded-full px-2.5 py-1.5 text-[11px] font-medium text-slate-100 hover:bg-white/10 active:scale-95 transition">
+            AR
+          </button>
+
+          <!-- Zen Mode -->
+          <button id="btn-zen" type="button" title="鑑賞モード" aria-label="鑑賞モード" class="glass-pill rounded-full w-8 h-8 flex items-center justify-center text-slate-200 hover:bg-white/10 active:scale-95 transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Quick Demo / Resonance Test Helpers (visible in Virtual Tilt mode) -->
+        <div id="demo-quick-bar" class="flex items-center gap-1">
+          <button id="btn-drag-mode" type="button" class="glass-pill rounded-full px-2.5 py-1 text-[10px] font-medium text-sky-200 hover:bg-white/10 active:scale-95 transition">
+            ドラッグ: 視点回転
+          </button>
+          <button id="btn-quick-flat" type="button" class="glass-pill rounded-full px-2.5 py-1 text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/20 active:scale-95 transition">
+            水平 0°
+          </button>
+          <button id="btn-quick-match" type="button" class="glass-pill rounded-full px-2.5 py-1 text-[10px] font-medium text-rose-300 hover:bg-rose-500/20 active:scale-95 transition">
+            三体面に合わせる
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Left Stacked Reference Chips (Max 5 References + Swept Prisms) -->
+  <div id="refs-panel" class="fixed left-3 z-20 flex flex-col items-start gap-1.5 pointer-events-none hud-transition hud-hideable-left hidden" style="bottom: max(124px, calc(env(safe-area-inset-bottom) + 114px)); left: max(10px, env(safe-area-inset-left));">
+    <div id="refs-chips" class="flex flex-col items-start gap-1"></div>
+    <div class="flex items-center gap-1.5 pointer-events-auto">
+      <button id="btn-ref-undo" type="button" class="glass-pill rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-slate-100 hover:bg-white/15 active:scale-95 transition">
+        ↶ 1つ消す
+      </button>
+      <button id="btn-ref-clear" type="button" class="glass-pill rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20 active:scale-95 transition">
+        すべて消す
+      </button>
+    </div>
+  </div>
+
+  <!-- Zen Restore Button -->
+  <button id="btn-zen-restore" type="button" class="fixed z-30 glass-pill rounded-full px-3.5 py-2 text-xs font-medium text-slate-100 flex items-center gap-1.5 opacity-0 pointer-events-none transition-all duration-300 hover:bg-white/15 active:scale-95" style="top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));">
+    <span>UI表示</span>
+  </button>
+
+  <!-- Toast Feedback -->
+  <div id="toast-pill" class="fixed left-1/2 -translate-x-1/2 z-50 glass-panel rounded-full px-4 py-2 text-xs text-slate-100 flex items-center gap-2 opacity-0 pointer-events-none transition-all duration-300 translate-y-2" style="top: max(106px, calc(env(safe-area-inset-top) + 96px));">
+    <span id="toast-dot" class="w-2 h-2 rounded-full bg-sky-400"></span>
+    <span id="toast-text"></span>
+  </div>
+
+  <!-- Bottom Ergonomic Dock -->
+  <nav class="fixed bottom-0 left-0 right-0 z-20 safe-bottom pointer-events-none flex flex-col items-center gap-1.5 hud-transition hud-hideable-bottom">
+    <!-- Row 1: Focus Perspective Pill -->
+    <div class="glass-pill rounded-full p-1 flex items-center gap-0.5 sm:gap-1 pointer-events-auto">
+      <button type="button" data-focus="all" class="focus-btn active rounded-full px-3 py-1 text-[11px] sm:text-xs font-medium text-slate-200 transition">全体</button>
+      <button type="button" data-focus="earth" class="focus-btn rounded-full px-3 py-1 text-[11px] sm:text-xs font-medium text-slate-300 transition flex items-center gap-1">
+        <span class="w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_6px_#38bdf8]"></span>地球
+      </button>
+      <button type="button" data-focus="0" class="focus-btn rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-medium text-slate-300 transition flex items-center gap-1">
+        <span class="w-2 h-2 rounded-full bg-[#4fd1ff]"></span>α星
+      </button>
+      <button type="button" data-focus="1" class="focus-btn rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-medium text-slate-300 transition flex items-center gap-1">
+        <span class="w-2 h-2 rounded-full bg-[#ffbe55]"></span>β星
+      </button>
+      <button type="button" data-focus="2" class="focus-btn rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-medium text-slate-300 transition flex items-center gap-1">
+        <span class="w-2 h-2 rounded-full bg-[#ff4d7d]"></span>γ星
+      </button>
+    </div>
+
+    <!-- Row 2: Main Action Bar -->
+    <div class="glass-pill rounded-2xl p-1.5 flex items-center gap-1 pointer-events-auto">
+      <button id="btn-add-ref" type="button" class="rounded-xl px-3 py-2 text-xs font-medium bg-gradient-to-r from-rose-500/25 via-amber-500/25 to-sky-500/25 border border-white/20 text-white hover:brightness-125 active:scale-95 transition flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_8px_#ff3b30]"></span>
+        <span>基準＆立体</span>
+        <span id="ref-count-badge" class="font-mono-tech text-[10px] text-slate-300">0/5</span>
+      </button>
+
+      <div class="w-px h-5 bg-white/10"></div>
+
+      <button id="btn-play-pause" type="button" class="rounded-xl px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-100 hover:bg-white/10 active:scale-95 transition flex items-center gap-1">
+        <svg id="icon-pause" class="w-3.5 h-3.5 text-sky-300" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+        <svg id="icon-play" class="w-3.5 h-3.5 text-emerald-300 hidden" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+        <span id="label-play-pause" class="hidden sm:inline">一時停止</span>
+      </button>
+
+      <button id="btn-veil-cycle" type="button" class="rounded-xl px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-100 hover:bg-white/10 active:scale-95 transition">
+        <span id="label-veil-mode">ヴェール</span>
+      </button>
+
+      <button id="btn-regen" type="button" class="rounded-xl px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-100 hover:bg-white/10 active:scale-95 transition">
+        再生成
+      </button>
+
+      <button id="btn-open-settings" type="button" class="rounded-xl px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-100 hover:bg-white/10 active:scale-95 transition">
+        設定
+      </button>
+    </div>
+  </nav>
+
+  <!-- Settings Bottom Sheet Drawer -->
+  <div id="settings-backdrop"></div>
+  <aside id="settings-drawer" aria-label="設定パネル">
+    <div class="pt-3 pb-2.5 px-5 border-b border-white/10 flex flex-col items-center">
+      <div class="w-10 h-1 rounded-full bg-white/20 mb-2"></div>
+      <div class="w-full flex items-center justify-between">
+        <div>
+          <h2 class="font-mincho text-base font-semibold text-white">天球立体水準儀・設定</h2>
+          <p class="font-space text-[10px] tracking-[0.2em] text-sky-300/75 uppercase">CELESTIAL LEVEL &amp; THREE-BODY</p>
+        </div>
+        <button id="btn-close-settings" type="button" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-200">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="drawer-scroll px-5 py-4 space-y-6 pb-8" style="padding-bottom: max(28px, env(safe-area-inset-bottom));">
+      <!-- 1. Spirit Level & Tilt Control -->
+      <section class="space-y-3.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-semibold tracking-wider text-sky-300 font-space">水準器・傾きセンサー</h3>
+          <span id="drawer-sensor-status" class="text-[11px] font-mono-tech text-sky-300">仮想傾きモード</span>
+        </div>
+
+        <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-3 flex items-center justify-between gap-3">
+          <div class="text-xs text-slate-300">
+            <div class="font-medium text-slate-100">スマホ傾きセンサー連動</div>
+            <div class="text-[11px] text-slate-400">Mahony融合で中央円盤・3球・重力傾斜を同期</div>
+          </div>
+          <button id="btn-sensor-drawer" type="button" class="shrink-0 rounded-xl px-3.5 py-2 text-xs font-medium bg-sky-500/25 border border-sky-400/50 text-sky-100 hover:bg-sky-500/35 transition">
+            センサー起動
+          </button>
+        </div>
+
+        <!-- Units & Target Angle -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <div class="text-[11px] text-slate-400 mb-1.5">角度の単位</div>
+            <div class="grid grid-cols-3 gap-1">
+              <button type="button" data-unit="deg" class="seg-btn active rounded-lg py-1.5 text-xs border border-white/10 bg-white/[0.04]">°</button>
+              <button type="button" data-unit="pct" class="seg-btn rounded-lg py-1.5 text-xs border border-white/10 bg-white/[0.04]">%</button>
+              <button type="button" data-unit="mmm" class="seg-btn rounded-lg py-1.5 text-xs border border-white/10 bg-white/[0.04]">mm/m</button>
+            </div>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-400 mb-1.5">目標角度（緑共鳴）</div>
+            <div class="flex items-center gap-1">
+              <input id="input-target-deg" type="number" step="0.5" min="0" max="89" placeholder="0° (水平)" class="w-full rounded-lg bg-white/10 border border-white/15 px-2.5 py-1.5 text-xs font-mono-tech text-white outline-none focus:border-emerald-400" />
+              <button id="btn-target-clear" type="button" class="shrink-0 rounded-lg px-2 py-1.5 text-[11px] bg-white/10 text-slate-300 hover:bg-white/20">0°</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Virtual Tilt 2D Pad -->
+        <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-slate-200">仮想傾きパッド（PC・手動）</span>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-drawer-match" type="button" class="text-[10px] px-2 py-1 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200">三体面に合わせる</button>
+              <button id="btn-tilt-reset" type="button" class="text-[10px] px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200">水平 0°</button>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-center gap-4">
+            <div id="tilt-pad" title="ドラッグして傾きを操作">
+              <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 128 128">
+                <circle cx="64" cy="64" r="20" fill="none" stroke="rgba(148,195,255,0.28)" stroke-width="1"/>
+                <circle cx="64" cy="64" r="42" fill="none" stroke="rgba(148,195,255,0.22)" stroke-width="1" stroke-dasharray="3 3"/>
+                <line x1="64" y1="8" x2="64" y2="120" stroke="rgba(148,195,255,0.22)" stroke-width="1"/>
+                <line x1="8" y1="64" x2="120" y2="64" stroke="rgba(148,195,255,0.22)" stroke-width="1"/>
+              </svg>
+              <div id="tilt-pad-puck"></div>
+            </div>
+
+            <div class="flex-1 w-full space-y-2.5">
+              <div>
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-slate-300">左右ロール</span>
+                  <span id="val-roll" class="font-mono-tech text-sky-300">0.0°</span>
+                </div>
+                <input id="slider-roll" type="range" min="-45" max="45" step="0.5" value="0" class="cosmic-slider" style="--slider-accent:#4fd1ff" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-slate-300">前後ピッチ</span>
+                  <span id="val-pitch" class="font-mono-tech text-amber-300">0.0°</span>
+                </div>
+                <input id="slider-pitch" type="range" min="-45" max="45" step="0.5" value="0" class="cosmic-slider" style="--slider-accent:#ffbe55" />
+              </div>
+              <div class="flex items-center justify-between pt-0.5">
+                <span class="text-xs text-slate-300">仮想自動ゆらぎ</span>
+                <button id="toggle-auto-sway" type="button" class="toggle-switch active" role="switch" aria-checked="true"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tilt Gravity Interference -->
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-200">スマホ傾きによる重力干渉（軌道操作）</span>
+            <span id="val-tilt-grav" class="font-mono-tech text-sky-300">0.35</span>
+          </div>
+          <input id="slider-tilt-grav" type="range" min="0" max="2.0" step="0.05" value="0.35" class="cosmic-slider" style="--slider-accent:#4fd1ff" />
+        </div>
+      </section>
+
+      <hr class="border-white/10" />
+
+      <!-- 2. Presets -->
+      <section class="space-y-3">
+        <h3 class="text-xs font-semibold tracking-wider text-rose-300 font-space">軌道プリセット</h3>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" data-preset="chaos3d" class="preset-btn active rounded-xl px-3 py-2 text-left border border-white/10 bg-white/[0.04]">
+            <div class="text-xs font-medium text-slate-100">カオス舞踏</div>
+            <div class="text-[10px] text-slate-400">天球内を舞う3Dカオス</div>
+          </button>
+          <button type="button" data-preset="figure8" class="preset-btn rounded-xl px-3 py-2 text-left border border-white/10 bg-white/[0.04]">
+            <div class="text-xs font-medium text-slate-100">無限の八の字</div>
+            <div class="text-[10px] text-slate-400">空間傾斜した周期8の字</div>
+          </button>
+          <button type="button" data-preset="binary" class="preset-btn rounded-xl px-3 py-2 text-left border border-white/10 bg-white/[0.04]">
+            <div class="text-xs font-medium text-slate-100">連星と放浪星</div>
+            <div class="text-[10px] text-slate-400">αβ連星と傾斜γ星</div>
+          </button>
+          <button type="button" data-preset="spiral" class="preset-btn rounded-xl px-3 py-2 text-left border border-white/10 bg-white/[0.04]">
+            <div class="text-xs font-medium text-slate-100">螺旋対称</div>
+            <div class="text-[10px] text-slate-400">3回対称の立体ロゼット</div>
+          </button>
+        </div>
+      </section>
+
+      <hr class="border-white/10" />
+
+      <!-- 3. Physics & Display -->
+      <section class="space-y-3">
+        <h3 class="text-xs font-semibold tracking-wider text-amber-300 font-space">物理・表示設定</h3>
+
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-200">シミュレーション速度</span>
+            <span id="val-speed" class="font-mono-tech text-slate-200">1.0x</span>
+          </div>
+          <input id="slider-speed" type="range" min="0.1" max="2.5" step="0.05" value="1.0" class="cosmic-slider" style="--slider-accent:#a5c9ff" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <div class="flex justify-between text-[11px] mb-1"><span class="text-[#4fd1ff]">α質量</span><span id="val-mass-0" class="font-mono-tech text-[#4fd1ff]">1.0</span></div>
+            <input id="slider-mass-0" type="range" min="0.3" max="2.5" step="0.05" value="1.0" class="cosmic-slider" style="--slider-accent:#4fd1ff" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] mb-1"><span class="text-[#ffbe55]">β質量</span><span id="val-mass-1" class="font-mono-tech text-[#ffbe55]">1.0</span></div>
+            <input id="slider-mass-1" type="range" min="0.3" max="2.5" step="0.05" value="1.0" class="cosmic-slider" style="--slider-accent:#ffbe55" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] mb-1"><span class="text-[#ff4d7d]">γ質量</span><span id="val-mass-2" class="font-mono-tech text-[#ff4d7d]">1.0</span></div>
+            <input id="slider-mass-2" type="range" min="0.3" max="2.5" step="0.05" value="1.0" class="cosmic-slider" style="--slider-accent:#ff4d7d" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-1">
+          <span class="text-xs text-slate-200">恒星の軌道ライン</span>
+          <button id="toggle-trails" type="button" class="toggle-switch active" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-slate-200">自動カメラ回転</span>
+          <button id="toggle-auto-rotate" type="button" class="toggle-switch active" role="switch" aria-checked="true"></button>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. CONSTANTS & APPLICATION STATE
+      // =========================================================================
+      const R_SKY = 4.4;
+      const R_CONFINEMENT = 3.45;
+      const R_EARTH = 0.24;
+      const R_CENTER_DISC = 1.85;
+      const BASE_ORB_RADIUS = 0.34;
+      const GRAVITY_G = 1.42;
+
+      const STAR_META = [
+        { id: 0, name: 'α星', hex: '#4fd1ff', color: new THREE.Color('#4fd1ff'), rgb: [79, 209, 255] },
+        { id: 1, name: 'β星', hex: '#ffbe55', color: new THREE.Color('#ffbe55'), rgb: [255, 190, 85] },
+        { id: 2, name: 'γ星', hex: '#ff4d7d', color: new THREE.Color('#ff4d7d'), rgb: [255, 77, 125] }
+      ];
+
+      const REF_COLORS = ['#ff3b30', '#ff9f0a', '#ffd60a', '#bf5af2', '#64d2ff'];
+      const CIRC_NUMS = ['①', '②', '③', '④', '⑤'];
+      const MAX_REFS = 5;
+      const MAX_PRISM_SLICES = 180;
+      const MAX_VEIL_SLICES = 96;
+      const TRAIL_LENGTH = 220;
+
+      const PRESET_LABELS = {
+        chaos3d: 'カオス舞踏',
+        figure8: '無限の八の字',
+        binary: '連星と放浪星',
+        spiral: '螺旋対称',
+        random: 'ランダム軌道'
+      };
+
+      const state = {
+        playing: true,
+        simTime: 0,
+        simSpeed: 1.0,
+        preset: 'chaos3d',
+        softening: 0.22,
+        tiltGravityStrength: 0.35,
+
+        // Visuals
+        veilMode: 'veil', // 'veil' | 'plane' | 'off'
+        showTrails: true,
+        autoRotate: true,
+        zenMode: false,
+        arOn: false,
+        focusTarget: 'all', // 'all' | 'earth' | 0 | 1 | 2
+
+        // Sensor & Virtual Tilt
+        sensorActive: false,
+        autoSway: true,
+        dragMode: 'orbit', // 'orbit' | 'tilt'
+        virtualRollDeg: 0,
+        virtualPitchDeg: 0,
+
+        // Measurement
+        unit: 'deg', // 'deg' | 'pct' | 'mmm'
+        targetDeg: null, // null = 0° flat
+
+        // Telemetry & Resonance Waves
+        tiltDeg: 0,
+        readingDeg: 0,
+        rollAxisDeg: 0,
+        pitchAxisDeg: 0,
+        signedPlaneDiffDeg: 45,
+        redWave: 0,   // Condition 1: Three-body plane vs phone/ref plane within -5..+5 deg
+        greenWave: 0, // Condition 2: Phone level 0 deg (or target angle)
+        isRedResonant: false,
+        isGreenResonant: false,
+        lastEraKey: ''
+      };
+
+      // =========================================================================
+      // 2. TOAST HELPER
+      // =========================================================================
+      let toastTimer = null;
+      function showToast(msg, hex = '#4fd1ff') {
+        const pill = document.getElementById('toast-pill');
+        document.getElementById('toast-text').textContent = msg;
+        const dot = document.getElementById('toast-dot');
+        dot.style.backgroundColor = hex;
+        dot.style.boxShadow = `0 0 8px ${hex}`;
+        pill.style.opacity = '1';
+        pill.style.transform = 'translate(-50%, 0)';
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          pill.style.opacity = '0';
+          pill.style.transform = 'translate(-50%, 8px)';
+        }, 2500);
+      }
+
+      // =========================================================================
+      // 3. THREE.JS RENDERER, SCENE, CAMERA & LIGHTS
+      // =========================================================================
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+
+      const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 300);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.localClippingEnabled = true;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      container.appendChild(renderer.domElement);
+
+      scene.add(new THREE.AmbientLight(0x8aa8dc, 0.85));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
+      keyLight.position.set(10, 14, 12);
+      scene.add(keyLight);
+      const rimLight = new THREE.DirectionalLight(0x68b8ff, 0.55);
+      rimLight.position.set(-12, -8, -10);
+      scene.add(rimLight);
+
+      // Shared basis helper (aligns object +Z to given unit normal)
+      const _matBasis = new THREE.Matrix4();
+      const _lx = new THREE.Vector3(), _ly = new THREE.Vector3(), _refX = new THREE.Vector3();
+      function orientZToNormal(obj, normal) {
+        if (Math.abs(normal.x) < 0.92) _refX.set(1, 0, 0);
+        else _refX.set(0, 0, 1);
+        _ly.crossVectors(normal, _refX).normalize();
+        _lx.crossVectors(_ly, normal).normalize();
+        _matBasis.makeBasis(_lx, _ly, normal);
+        obj.quaternion.setFromRotationMatrix(_matBasis);
+      }
+
+      // =========================================================================
+      // 4. COSMIC SKY DOME & EXPANDING RADIAL COLOR-WAVE SHADER
+      // =========================================================================
+      const skyDomeMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uRedWave: { value: 0 },
+          uGreenWave: { value: 0 }
+        },
+        vertexShader: `
+          varying vec3 vDir;
+          void main() {
+            vDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uRedWave;
+          uniform float uGreenWave;
+          varying vec3 vDir;
+
+          vec3 crimsonRainbow(float t) {
+            // Deep crimson, coral, rose gold, magenta, spectral rainbow tint
+            vec3 a = vec3(0.62, 0.16, 0.30);
+            vec3 b = vec3(0.38, 0.24, 0.34);
+            vec3 c = vec3(1.0, 0.85, 0.72);
+            vec3 d = vec3(0.02, 0.18, 0.42);
+            return a + b * cos(6.28318 * (c * t + d));
+          }
+
+          vec3 auroraGreen(float t) {
+            vec3 a = vec3(0.08, 0.48, 0.28);
+            vec3 b = vec3(0.14, 0.34, 0.26);
+            vec3 c = vec3(1.0, 0.9, 0.8);
+            vec3 d = vec3(0.10, 0.25, 0.45);
+            return a + b * cos(6.28318 * (c * t + d));
+          }
+
+          void main() {
+            vec3 d = normalize(vDir);
+            // Base deep cosmic gradient
+            float elev = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+            vec3 baseCol = mix(vec3(0.008, 0.014, 0.036), vec3(0.028, 0.048, 0.105), pow(elev, 1.3));
+
+            // Expanding concentric radial rings from center direction outward
+            float polar = acos(clamp(d.y, -1.0, 1.0));
+            float azim = atan(d.z, d.x);
+
+            float waveR = 0.5 + 0.5 * sin(polar * 9.0 - uTime * 3.4 + sin(azim * 3.0) * 0.25);
+            float ringR = pow(waveR, 2.2);
+            vec3 colR = crimsonRainbow(polar * 0.45 - uTime * 0.22 + azim * 0.08);
+
+            float waveG = 0.5 + 0.5 * sin(polar * 8.0 - uTime * 2.9 + 1.57);
+            float ringG = pow(waveG, 2.2);
+            vec3 colG = auroraGreen(polar * 0.4 - uTime * 0.18);
+
+            vec3 col = baseCol;
+            col += colR * (0.28 + 0.52 * ringR) * uRedWave;
+            col += colG * (0.24 + 0.48 * ringG) * uGreenWave;
+
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+        side: THREE.BackSide,
+        depthWrite: false
+      });
+      const skyDome = new THREE.Mesh(new THREE.SphereGeometry(95, 48, 32), skyDomeMat);
+      scene.add(skyDome);
+
+      // 3D Starfield
+      function createGlowTexture(c0, c1, c2) {
+        const s = 128, cv = document.createElement('canvas');
+        cv.width = cv.height = s;
+        const ctx = cv.getContext('2d');
+        const g = ctx.createRadialGradient(s/2, s/2, 0, s/2, s/2, s/2);
+        g.addColorStop(0, c0); g.addColorStop(0.35, c1); g.addColorStop(1, c2);
+        ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
+        return new THREE.CanvasTexture(cv);
+      }
+
+      const starfieldGroup = new THREE.Group();
+      scene.add(starfieldGroup);
+      (() => {
+        const starTex = createGlowTexture('rgba(255,255,255,1)', 'rgba(200,228,255,0.45)', 'rgba(0,0,0,0)');
+        const count = 1100;
+        const pos = new Float32Array(count * 3);
+        const col = new Float32Array(count * 3);
+        const pal = [new THREE.Color('#ffffff'), new THREE.Color('#bfe3ff'), new THREE.Color('#ffe5bd'), new THREE.Color('#ffc4d8')];
+        for (let i = 0; i < count; i++) {
+          const u = Math.random(), v = Math.random();
+          const th = 2 * Math.PI * u, ph = Math.acos(2 * v - 1);
+          const r = 24 + Math.random() * 58;
+          pos[i*3] = r * Math.sin(ph) * Math.cos(th);
+          pos[i*3+1] = r * Math.cos(ph);
+          pos[i*3+2] = r * Math.sin(ph) * Math.sin(th);
+          const c = pal[i % pal.length];
+          const b = 0.5 + Math.random() * 0.5;
+          col[i*3] = c.r * b; col[i*3+1] = c.g * b; col[i*3+2] = c.b * b;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        starfieldGroup.add(new THREE.Points(geo, new THREE.PointsMaterial({
+          size: 0.42, map: starTex, vertexColors: true, transparent: true, opacity: 0.85,
+          depthWrite: false, blending: THREE.AdditiveBlending
+        })));
+      })();
+
+      // =========================================================================
+      // 5. GIANT CELESTIAL SPHERE (半径 R_SKY = 4.4) WITH THIN FRESNEL MEMBRANE
+      // =========================================================================
+      const celestialGroup = new THREE.Group();
+      scene.add(celestialGroup);
+
+      const celestialMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uRedWave: { value: 0 },
+          uGreenWave: { value: 0 }
+        },
+        vertexShader: `
+          varying vec3 vWorldN;
+          varying vec3 vWorldP;
+          varying vec3 vLocalP;
+          void main() {
+            vLocalP = normalize(position);
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldP = wp.xyz;
+            vWorldN = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uRedWave;
+          uniform float uGreenWave;
+          varying vec3 vWorldN;
+          varying vec3 vWorldP;
+          varying vec3 vLocalP;
+
+          vec3 hue(float t) {
+            return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
+          }
+
+          void main() {
+            vec3 N = normalize(vWorldN);
+            vec3 V = normalize(cameraPosition - vWorldP);
+            float ndotv = abs(dot(N, V));
+            float fresnel = pow(1.0 - ndotv, 2.8);
+
+            // Delicate iridescent celestial glass sheen
+            float az = atan(vLocalP.z, vLocalP.x) / 6.28318 + 0.5;
+            float pol = acos(clamp(vLocalP.y, -1.0, 1.0));
+            vec3 baseGlass = mix(vec3(0.62, 0.82, 1.0), hue(az + ndotv * 0.6 + uTime * 0.04), 0.38 * fresnel);
+
+            // Expanding radial waves on the thin membrane
+            float wRed = pow(0.5 + 0.5 * sin(pol * 11.0 - uTime * 4.2), 2.0);
+            vec3 colRed = mix(vec3(1.0, 0.22, 0.42), hue(pol * 0.5 - uTime * 0.28 + az * 0.25), 0.52);
+
+            float wGreen = pow(0.5 + 0.5 * sin(pol * 10.0 - uTime * 3.6 + 1.5), 2.0);
+            vec3 colGreen = mix(vec3(0.18, 0.85, 0.45), vec3(0.45, 1.0, 0.78), wGreen);
+
+            vec3 col = baseGlass * (0.35 + fresnel * 0.95);
+            col = mix(col, colRed * (0.7 + 0.6 * wRed), uRedWave * 0.78);
+            col += colGreen * (0.45 + 0.55 * wGreen) * uGreenWave * 0.75;
+
+            // Crisp specular highlight
+            vec3 L = normalize(vec3(0.5, 0.8, 0.6));
+            float spec = pow(max(dot(N, normalize(L + V)), 0.0), 72.0);
+            col += vec3(1.0) * spec * 0.65;
+
+            float alpha = clamp(0.03 + fresnel * 0.34 + spec * 0.35 + (uRedWave * (0.10 + 0.14 * wRed)) + (uGreenWave * (0.09 + 0.13 * wGreen)), 0.0, 0.72);
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.FrontSide
+      });
+
+      const celestialSphere = new THREE.Mesh(new THREE.SphereGeometry(R_SKY, 64, 48), celestialMat);
+      celestialSphere.renderOrder = 20;
+      celestialGroup.add(celestialSphere);
+
+      // Ultra-fine Celestial Protractor Rings & 10-degree Ticks
+      (() => {
+        const ringMatEq = new THREE.MeshBasicMaterial({ color: 0x9ecaff, transparent: true, opacity: 0.28, depthWrite: false });
+        const ringMatMer = new THREE.MeshBasicMaterial({ color: 0x8ab8f0, transparent: true, opacity: 0.15, depthWrite: false });
+
+        const eq = new THREE.Mesh(new THREE.TorusGeometry(R_SKY * 1.003, 0.012, 8, 160), ringMatEq);
+        eq.rotation.x = Math.PI / 2;
+        celestialGroup.add(eq);
+
+        const m1 = new THREE.Mesh(new THREE.TorusGeometry(R_SKY * 1.003, 0.008, 8, 160), ringMatMer);
+        celestialGroup.add(m1);
+
+        const m2 = new THREE.Mesh(new THREE.TorusGeometry(R_SKY * 1.003, 0.008, 8, 160), ringMatMer);
+        m2.rotation.y = Math.PI / 2;
+        celestialGroup.add(m2);
+
+        const verts = [];
+        for (let d = 0; d < 360; d += 10) {
+          const rad = d * Math.PI / 180;
+          const len = d % 90 === 0 ? 0.24 : d % 30 === 0 ? 0.14 : 0.08;
+          const r0 = R_SKY * 1.003, r1 = r0 + len;
+          const c = Math.cos(rad), s = Math.sin(rad);
+          verts.push(c * r0, 0, s * r0, c * r1, 0, s * r1);
+          verts.push(c * r0, s * r0, 0, c * r1, s * r1, 0);
+        }
+        const tGeo = new THREE.BufferGeometry();
+        tGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        celestialGroup.add(new THREE.LineSegments(tGeo, new THREE.LineBasicMaterial({
+          color: 0xc2e2ff, transparent: true, opacity: 0.35, depthWrite: false
+        })));
+      })();
+
+      // 3D Expanding Ripple Rings from Center Earth
+      const rippleRings = [];
+      for (let i = 0; i < 4; i++) {
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xff4d7d, transparent: true, opacity: 0, side: THREE.DoubleSide,
+          depthWrite: false, blending: THREE.AdditiveBlending
+        });
+        const mesh = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.0, 96), mat);
+        mesh.renderOrder = 6;
+        scene.add(mesh);
+        rippleRings.push({ mesh, mat, phase: i / 4, isGreen: i % 2 === 1 });
+      }
+
+      // =========================================================================
+      // 6. CENTRAL EARTH (R = 0.24) + CENTRAL LEVEL DISC (R = 1.85)
+      // =========================================================================
+      const earthGroup = new THREE.Group();
+      scene.add(earthGroup);
+
+      function createEarthTexture() {
+        const w = 512, h = 256;
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const ctx = cv.getContext('2d');
+
+        // Deep ocean gradient
+        const og = ctx.createLinearGradient(0, 0, 0, h);
+        og.addColorStop(0, '#16467a');
+        og.addColorStop(0.5, '#0b2d5c');
+        og.addColorStop(1, '#154275');
+        ctx.fillStyle = og;
+        ctx.fillRect(0, 0, w, h);
+
+        // Delicate procedural continents
+        const blobs = [
+          [110, 95, 58, 34, '#2d7a4d'], [148, 148, 32, 42, '#3a8853'],
+          [265, 86, 62, 36, '#367d4f'], [285, 138, 38, 42, '#5c8c4c'],
+          [375, 96, 68, 40, '#32784a'], [415, 165, 34, 24, '#6e8a4d']
+        ];
+        blobs.forEach(([x, y, rx, ry, col]) => {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.ellipse(x, y, rx, ry, 0.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Polar ice caps
+        ctx.fillStyle = 'rgba(235, 248, 255, 0.85)';
+        ctx.fillRect(0, 0, w, 16);
+        ctx.fillRect(0, h - 16, w, 16);
+
+        // Soft swirling clouds
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+        for (let i = 0; i < 26; i++) {
+          ctx.beginPath();
+          ctx.ellipse((i * 53) % w, 28 + ((i * 37) % (h - 56)), 26 + (i % 4) * 12, 6 + (i % 3) * 3, 0.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const tex = new THREE.CanvasTexture(cv);
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      const earthMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(R_EARTH, 40, 32),
+        new THREE.MeshPhongMaterial({
+          map: createEarthTexture(),
+          specular: new THREE.Color(0x4a90d9),
+          shininess: 32,
+          emissive: new THREE.Color(0x091d38),
+          emissiveIntensity: 0.55
+        })
+      );
+      earthGroup.add(earthMesh);
+
+      // Earth Atmospheric Fresnel Halo
+      const earthAtmoMat = new THREE.ShaderMaterial({
+        vertexShader: `
+          varying vec3 vN; varying vec3 vV;
+          void main() {
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vN = normalize(normalMatrix * normal);
+            vV = normalize(-mv.xyz);
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vN; varying vec3 vV;
+          void main() {
+            float f = pow(1.0 - max(0.0, dot(normalize(vN), normalize(vV))), 2.5);
+            gl_FragColor = vec4(0.32, 0.76, 1.0, f * 0.85);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      earthGroup.add(new THREE.Mesh(new THREE.SphereGeometry(R_EARTH * 1.18, 32, 24), earthAtmoMat));
+
+      // Central Spirit-Level Reference Disc (R_CENTER_DISC = 1.85, transparent center around Earth)
+      const centerDiscGroup = new THREE.Group();
+      scene.add(centerDiscGroup);
+
+      function createCenterLevelDiscTexture() {
+        const s = 512, c = s / 2;
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = s;
+        const ctx = cv.getContext('2d');
+
+        // Hollow center around Earth (inner radius ~19%)
+        const g = ctx.createRadialGradient(c, c, c * 0.19, c, c, c - 4);
+        g.addColorStop(0.0, 'rgba(79, 209, 255, 0.0)');
+        g.addColorStop(0.06, 'rgba(79, 209, 255, 0.14)');
+        g.addColorStop(0.75, 'rgba(130, 195, 255, 0.09)');
+        g.addColorStop(0.96, 'rgba(200, 232, 255, 0.35)');
+        g.addColorStop(1.0, 'rgba(255, 255, 255, 0.85)');
+        ctx.beginPath();
+        ctx.arc(c, c, c - 4, 0, Math.PI * 2);
+        ctx.fillStyle = g;
+        ctx.fill();
+
+        // Concentric target rings
+        [0.24, 0.48, 0.72, 0.96].forEach((f, idx) => {
+          ctx.beginPath();
+          ctx.arc(c, c, (c - 4) * f, 0, Math.PI * 2);
+          ctx.strokeStyle = idx === 3 ? 'rgba(255,255,255,0.75)' : 'rgba(190,225,255,0.34)';
+          ctx.lineWidth = idx === 3 ? 2.4 : 1.4;
+          ctx.stroke();
+        });
+
+        // Crosshairs starting outside Earth
+        ctx.strokeStyle = 'rgba(210, 235, 255, 0.45)';
+        ctx.lineWidth = 1.6;
+        const rIn = c * 0.21, rOut = c - 8;
+        ctx.beginPath();
+        ctx.moveTo(c + rIn, c); ctx.lineTo(c + rOut, c);
+        ctx.moveTo(c - rIn, c); ctx.lineTo(c - rOut, c);
+        ctx.moveTo(c, c + rIn); ctx.lineTo(c, c + rOut);
+        ctx.moveTo(c, c - rIn); ctx.lineTo(c, c - rOut);
+        ctx.stroke();
+
+        const tex = new THREE.CanvasTexture(cv);
+        tex.anisotropy = 4;
+        return tex;
+      }
+
+      const centerDiscMat = new THREE.MeshBasicMaterial({
+        map: createCenterLevelDiscTexture(),
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const centerDiscMesh = new THREE.Mesh(new THREE.CircleGeometry(R_CENTER_DISC, 96), centerDiscMat);
+      centerDiscMesh.renderOrder = 3;
+      centerDiscGroup.add(centerDiscMesh);
+
+      const centerDiscRimMat = new THREE.MeshBasicMaterial({ color: 0x8fd6ff, transparent: true, opacity: 0.65, depthWrite: false });
+      centerDiscGroup.add(new THREE.Mesh(new THREE.TorusGeometry(R_CENTER_DISC, 0.013, 8, 128), centerDiscRimMat));
+
+      // Floating Bubble on Central Disc Perimeter
+      const centerBubbleMat = new THREE.MeshPhongMaterial({
+        color: 0xffffff, emissive: 0x4fd1ff, emissiveIntensity: 0.7, shininess: 140, transparent: true, opacity: 0.95
+      });
+      const centerBubble = new THREE.Mesh(new THREE.SphereGeometry(0.085, 20, 16), centerBubbleMat);
+      centerBubble.scale.set(1.1, 1.1, 0.65);
+      centerBubble.position.set(0, 0.45, 0.03);
+      centerBubble.renderOrder = 7;
+      centerDiscGroup.add(centerBubble);
+
+      // Spring-damper state for central disc
+      const centerSloshNormal = new THREE.Vector3(0, 1, 0);
+      const centerSloshVel = new THREE.Vector3(0, 0, 0);
+
+      // =========================================================================
+      // 7. THREE SPIRIT-LEVEL ORBS (α, β, γ)
+      // =========================================================================
+      const ORB_GLASS_VS = `
+        varying vec3 vWN; varying vec3 vWP; varying vec3 vLN;
+        void main() {
+          vLN = normalize(normal);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWP = wp.xyz;
+          vWN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `;
+      const ORB_GLASS_FS = `
+        uniform vec3 uTint; uniform float uTime;
+        varying vec3 vWN; varying vec3 vWP; varying vec3 vLN;
+        vec3 hue(float t) { return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67))); }
+        void main() {
+          vec3 N = normalize(vWN);
+          vec3 V = normalize(cameraPosition - vWP);
+          float ndv = abs(dot(N, V));
+          float fres = pow(1.0 - ndv, 2.5);
+          vec3 iri = hue(ndv * 1.4 + vLN.y * 0.4 + uTime * 0.1);
+          vec3 L = normalize(vec3(0.55, 0.85, 0.65));
+          float spec = pow(max(dot(N, normalize(L + V)), 0.0), 72.0);
+          vec3 col = mix(uTint, vec3(1.0), 0.35) * (0.4 + fres * 0.9) + iri * fres * 0.35 + vec3(1.0) * spec;
+          float a = clamp(0.08 + fres * 0.62 + spec * 0.7, 0.0, 0.92);
+          gl_FragColor = vec4(col, a);
+        }
+      `;
+
+      function createOrbWaterTex(rgb) {
+        const s = 256, c = s / 2;
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = s;
+        const ctx = cv.getContext('2d');
+        const [r, g, b] = rgb;
+        const gr = ctx.createRadialGradient(c, c, 4, c, c, c - 2);
+        gr.addColorStop(0, `rgba(${r},${g},${b},0.35)`);
+        gr.addColorStop(0.85, `rgba(${r},${g},${b},0.55)`);
+        gr.addColorStop(1, 'rgba(255,255,255,0.92)');
+        ctx.beginPath(); ctx.arc(c, c, c - 2, 0, Math.PI * 2); ctx.fillStyle = gr; ctx.fill();
+
+        [0.25, 0.55, 0.85].forEach(f => {
+          ctx.beginPath(); ctx.arc(c, c, (c - 3) * f, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.6; ctx.stroke();
+        });
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(10, c); ctx.lineTo(s - 10, c); ctx.moveTo(c, 10); ctx.lineTo(c, s - 10); ctx.stroke();
+        return new THREE.CanvasTexture(cv);
+      }
+
+      function createStarOrb(meta) {
+        const root = new THREE.Group();
+        const R = BASE_ORB_RADIUS;
+        const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+        const [r, g, b] = meta.rgb;
+
+        // Stellar Corona Glow
+        const aura = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: createGlowTexture(`rgba(${r},${g},${b},0.65)`, `rgba(${r},${g},${b},0.18)`, 'rgba(0,0,0,0)'),
+          transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+        }));
+        aura.scale.set(R * 5.2, R * 5.2, 1);
+        root.add(aura);
+
+        // Glowing Stellar Core inside Orb
+        const core = new THREE.Mesh(
+          new THREE.SphereGeometry(R * 0.24, 16, 14),
+          new THREE.MeshBasicMaterial({ color: meta.color.clone().lerp(new THREE.Color('#ffffff'), 0.65) })
+        );
+        root.add(core);
+
+        // Clipped Internal Liquid Hemisphere
+        const liqGeo = new THREE.SphereGeometry(R * 0.94, 32, 24);
+        const liqMat = new THREE.MeshPhongMaterial({
+          color: meta.color.clone(), emissive: meta.color.clone().multiplyScalar(0.32),
+          transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false,
+          shininess: 80, clippingPlanes: [clipPlane]
+        });
+        const liqMesh = new THREE.Mesh(liqGeo, liqMat);
+        liqMesh.renderOrder = 10;
+        root.add(liqMesh);
+
+        // Water Surface + Bubble Subgroup
+        const waterGroup = new THREE.Group();
+        root.add(waterGroup);
+
+        const waterDisc = new THREE.Mesh(
+          new THREE.CircleGeometry(R * 0.94, 48),
+          new THREE.MeshBasicMaterial({ map: createOrbWaterTex(meta.rgb), transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false })
+        );
+        waterDisc.renderOrder = 11;
+        waterGroup.add(waterDisc);
+
+        const bubble = new THREE.Mesh(
+          new THREE.SphereGeometry(R * 0.16, 16, 14),
+          new THREE.MeshPhongMaterial({ color: 0xffffff, emissive: meta.color.clone(), emissiveIntensity: 0.7, shininess: 120 })
+        );
+        bubble.scale.set(1.1, 1.1, 0.55);
+        bubble.position.set(0, 0, 0.02);
+        bubble.renderOrder = 12;
+        waterGroup.add(bubble);
+
+        // Fresnel Glass Shell
+        const glassMat = new THREE.ShaderMaterial({
+          uniforms: { uTint: { value: meta.color.clone() }, uTime: { value: 0 } },
+          vertexShader: ORB_GLASS_VS, fragmentShader: ORB_GLASS_FS,
+          transparent: true, depthWrite: false, side: THREE.FrontSide
+        });
+        const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 36, 28), glassMat);
+        glass.renderOrder = 14;
+        root.add(glass);
+
+        // Protractor Ring
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(R * 1.05, 0.009, 8, 64),
+          new THREE.MeshBasicMaterial({ color: meta.color.clone().lerp(new THREE.Color('#ffffff'), 0.45), transparent: true, opacity: 0.55, depthWrite: false })
+        );
+        ring.rotation.x = Math.PI / 2;
+        root.add(ring);
+
+        scene.add(root);
+        return {
+          meta, root, clipPlane, waterGroup, bubble, glassMat,
+          sloshNormal: new THREE.Vector3(0, 1, 0),
+          sloshVel: new THREE.Vector3(0, 0, 0)
+        };
+      }
+
+      const starOrbs = STAR_META.map(createStarOrb);
+
+      // =========================================================================
+      // 8. TAP REFERENCE DISCS & SWEPT TRIANGULAR PRISM VOLUMES (MAX 5)
+      // =========================================================================
+      const PRISM_VS = `
+        attribute vec3 color;
+        varying vec3 vColor;
+        varying vec3 vWorldN;
+        varying vec3 vWorldP;
+        void main() {
+          vColor = color;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldP = wp.xyz;
+          vWorldN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `;
+      const PRISM_FS = `
+        uniform vec3 uRefColor;
+        uniform float uOpacity;
+        varying vec3 vColor;
+        varying vec3 vWorldN;
+        varying vec3 vWorldP;
+        void main() {
+          vec3 N = normalize(vWorldN);
+          vec3 V = normalize(cameraPosition - vWorldP);
+          float fres = pow(1.0 - abs(dot(N, V)), 1.9);
+          vec3 blended = mix(vColor, uRefColor, 0.55);
+          vec3 col = blended * (0.65 + fres * 0.85) + uRefColor * fres * 0.45;
+          float a = clamp(uOpacity * (0.38 + fres * 0.62), 0.05, 0.72);
+          gl_FragColor = vec4(col, a);
+        }
+      `;
+
+      const references = []; // Array of { index, colorHex, color, normal: Vector3, discGroup, prism }
+      let prismSampleAccum = 0;
+
+      function createReferenceDisc(colorHex, k) {
+        const radius = 2.0 + k * 0.16;
+        const g = new THREE.Group();
+        const disc = new THREE.Mesh(
+          new THREE.RingGeometry(R_EARTH * 1.45, radius, 96),
+          new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+        );
+        disc.renderOrder = 4;
+        g.add(disc);
+        const rim = new THREE.Mesh(
+          new THREE.TorusGeometry(radius, 0.016, 8, 128),
+          new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.88, depthWrite: false })
+        );
+        rim.renderOrder = 5;
+        g.add(rim);
+        scene.add(g);
+        return g;
+      }
+
+      /**
+       * Creates a real-time Swept Triangular Prism mesh (Start Cap + Side Walls + End Cap + Ridge Edges + Cross Ribs).
+       */
+      function createSweptPrism(colorHex, initPts) {
+        const refColor = new THREE.Color(colorHex);
+        const group = new THREE.Group();
+        scene.add(group);
+
+        // Max triangles: 1 start cap + 1 end cap + (MAX_PRISM_SLICES-1)*6 side triangles = 2 + 179*6 = 1076 tris
+        const maxVerts = (2 + (MAX_PRISM_SLICES - 1) * 6) * 3;
+        const posArr = new Float32Array(maxVerts * 3);
+        const normArr = new Float32Array(maxVerts * 3);
+        const colArr = new Float32Array(maxVerts * 3);
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+        geo.setDrawRange(0, 0);
+
+        const mat = new THREE.ShaderMaterial({
+          uniforms: {
+            uRefColor: { value: refColor },
+            uOpacity: { value: 0.52 }
+          },
+          vertexShader: PRISM_VS,
+          fragmentShader: PRISM_FS,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = 5;
+        group.add(mesh);
+
+        // 3 Swept Vertex Ridge Lines
+        const ridgeLines = STAR_META.map((m) => {
+          const rPos = new Float32Array(MAX_PRISM_SLICES * 3);
+          const rGeo = new THREE.BufferGeometry();
+          rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
+          rGeo.setDrawRange(0, 0);
+          const line = new THREE.Line(rGeo, new THREE.LineBasicMaterial({
+            color: m.color.clone().lerp(refColor, 0.5),
+            transparent: true, opacity: 0.85, depthWrite: false
+          }));
+          line.frustumCulled = false;
+          line.renderOrder = 6;
+          group.add(line);
+          return { geo: rGeo, pos: rPos };
+        });
+
+        // Cross-Section Rib Lines (every 10 slices + start & end cap outlines)
+        const maxRibVerts = (Math.ceil(MAX_PRISM_SLICES / 10) + 3) * 6;
+        const ribPos = new Float32Array(maxRibVerts * 3);
+        const ribGeo = new THREE.BufferGeometry();
+        ribGeo.setAttribute('position', new THREE.BufferAttribute(ribPos, 3));
+        ribGeo.setDrawRange(0, 0);
+        const ribLines = new THREE.LineSegments(ribGeo, new THREE.LineBasicMaterial({
+          color: refColor, transparent: true, opacity: 0.55, depthWrite: false
+        }));
+        ribLines.frustumCulled = false;
+        ribLines.renderOrder = 6;
+        group.add(ribLines);
+
+        const prism = {
+          group, geo, posArr, normArr, colArr, ridgeLines, ribGeo, ribPos,
+          slices: [initPts.map(p => p.clone())],
+          active: true
+        };
+        rebuildPrismGeometry(prism);
+        return prism;
+      }
+
+      const _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3(), _fn = new THREE.Vector3();
+      function writeTri(posArr, normArr, colArr, vOffset, a, b, c, ca, cb, cc) {
+        _e1.subVectors(b, a);
+        _e2.subVectors(c, a);
+        _fn.crossVectors(_e1, _e2);
+        if (_fn.lengthSq() > 1e-10) _fn.normalize();
+        else _fn.set(0, 1, 0);
+
+        const pts = [a, b, c], cols = [ca, cb, cc];
+        for (let k = 0; k < 3; k++) {
+          const i3 = (vOffset + k) * 3;
+          posArr[i3] = pts[k].x; posArr[i3 + 1] = pts[k].y; posArr[i3 + 2] = pts[k].z;
+          normArr[i3] = _fn.x; normArr[i3 + 1] = _fn.y; normArr[i3 + 2] = _fn.z;
+          colArr[i3] = cols[k].r; colArr[i3 + 1] = cols[k].g; colArr[i3 + 2] = cols[k].b;
+        }
+        return vOffset + 3;
+      }
+
+      function rebuildPrismGeometry(prism) {
+        const slices = prism.slices;
+        const n = slices.length;
+        if (n < 1) return;
+
+        const c0 = STAR_META[0].color, c1 = STAR_META[1].color, c2 = STAR_META[2].color;
+        let vOff = 0;
+
+        // 1. Start Cap
+        const s0 = slices[0];
+        vOff = writeTri(prism.posArr, prism.normArr, prism.colArr, vOff, s0[0], s0[1], s0[2], c0, c1, c2);
+
+        // 2. Side Walls between consecutive slices
+        const edges = [[0, 1], [1, 2], [2, 0]];
+        for (let i = 0; i < n - 1; i++) {
+          const cur = slices[i], nxt = slices[i + 1];
+          for (let e = 0; e < 3; e++) {
+            const iA = edges[e][0], iB = edges[e][1];
+            const cA = STAR_META[iA].color, cB = STAR_META[iB].color;
+            vOff = writeTri(prism.posArr, prism.normArr, prism.colArr, vOff, cur[iA], cur[iB], nxt[iB], cA, cB, cB);
+            vOff = writeTri(prism.posArr, prism.normArr, prism.colArr, vOff, cur[iA], nxt[iB], nxt[iA], cA, cB, cA);
+          }
+        }
+
+        // 3. End Cap
+        if (n >= 2) {
+          const sEnd = slices[n - 1];
+          vOff = writeTri(prism.posArr, prism.normArr, prism.colArr, vOff, sEnd[0], sEnd[2], sEnd[1], c0, c2, c1);
+        }
+
+        prism.geo.attributes.position.needsUpdate = true;
+        prism.geo.attributes.normal.needsUpdate = true;
+        prism.geo.attributes.color.needsUpdate = true;
+        prism.geo.setDrawRange(0, vOff);
+
+        // Update 3 Ridge Lines
+        for (let k = 0; k < 3; k++) {
+          const rl = prism.ridgeLines[k];
+          for (let i = 0; i < n; i++) {
+            const p = slices[i][k];
+            rl.pos[i * 3] = p.x; rl.pos[i * 3 + 1] = p.y; rl.pos[i * 3 + 2] = p.z;
+          }
+          rl.geo.attributes.position.needsUpdate = true;
+          rl.geo.setDrawRange(0, n);
+        }
+
+        // Update Cross-Section Ribs (start, every 10th, and end)
+        let rIdx = 0;
+        const pushTriOutline = (tri) => {
+          const pairs = [[0, 1], [1, 2], [2, 0]];
+          for (let p = 0; p < 3; p++) {
+            const a = tri[pairs[p][0]], b = tri[pairs[p][1]];
+            prism.ribPos[rIdx++] = a.x; prism.ribPos[rIdx++] = a.y; prism.ribPos[rIdx++] = a.z;
+            prism.ribPos[rIdx++] = b.x; prism.ribPos[rIdx++] = b.y; prism.ribPos[rIdx++] = b.z;
+          }
+        };
+        for (let i = 0; i < n; i++) {
+          if (i === 0 || i === n - 1 || i % 10 === 0) {
+            if (rIdx + 18 <= prism.ribPos.length) pushTriOutline(slices[i]);
+          }
+        }
+        prism.ribGeo.attributes.position.needsUpdate = true;
+        prism.ribGeo.setDrawRange(0, rIdx / 3);
+      }
+
+      function addReferenceAndPrism() {
+        if (references.length >= MAX_REFS) {
+          showToast(`基準と立体軌跡は最大${MAX_REFS}回分までです`, '#ff9f0a');
+          return;
+        }
+        // Freeze previous active prism at current triangle
+        if (references.length > 0) {
+          const prev = references[references.length - 1];
+          prev.prism.active = false;
+          if (prev.prism.slices.length < MAX_PRISM_SLICES) {
+            prev.prism.slices.push([bodies[0].p.clone(), bodies[1].p.clone(), bodies[2].p.clone()]);
+            rebuildPrismGeometry(prev.prism);
+          }
+        }
+
+        const idx = references.length;
+        const colorHex = REF_COLORS[idx];
+        const normal = sensorFusion.deviceUp.clone().normalize();
+        const discGroup = createReferenceDisc(colorHex, idx);
+        orientZToNormal(discGroup, normal);
+
+        const prism = createSweptPrism(colorHex, [bodies[0].p, bodies[1].p, bodies[2].p]);
+        references.push({ index: idx, colorHex, color: new THREE.Color(colorHex), normal, discGroup, prism });
+
+        renderReferenceChips();
+        showToast(`基準${CIRC_NUMS[idx]}を設定・三角柱軌跡の記録を開始`, colorHex);
+      }
+
+      function popReference() {
+        const r = references.pop();
+        if (!r) return;
+        scene.remove(r.discGroup);
+        scene.remove(r.prism.group);
+        if (references.length > 0) {
+          references[references.length - 1].prism.active = true;
+        }
+        renderReferenceChips();
+      }
+
+      function clearReferences() {
+        while (references.length) popReference();
+      }
+
+      function renderReferenceChips() {
+        const panel = document.getElementById('refs-panel');
+        const list = document.getElementById('refs-chips');
+        document.getElementById('ref-count-badge').textContent = `${references.length}/${MAX_REFS}`;
+        list.innerHTML = '';
+        if (references.length === 0) {
+          panel.classList.add('hidden');
+          return;
+        }
+        panel.classList.remove('hidden');
+        references.forEach((r, i) => {
+          const chip = document.createElement('div');
+          const isLatest = i === references.length - 1;
+          chip.className = `glass-pill rounded-xl px-2.5 py-1 text-[11px] font-mono-tech flex items-center gap-1.5 ${isLatest ? 'border-white/50 text-white' : 'text-slate-300'}`;
+          let diffTxt = '基準';
+          if (i > 0) {
+            const ang = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(r.normal.dot(references[i - 1].normal), -1, 1)));
+            diffTxt = `前差 ${formatUnit(ang)}`;
+          }
+          chip.innerHTML = `<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${r.colorHex};box-shadow:0 0 8px ${r.colorHex}"></span><span>${CIRC_NUMS[i]}</span><span class="text-slate-300">${diffTxt}</span>`;
+          list.appendChild(chip);
+        });
+      }
+
+      // =========================================================================
+      // 9. LUMINOUS VEIL & ORBITAL TRAILS
+      // =========================================================================
+      const veilPosArr = new Float32Array((MAX_VEIL_SLICES - 1) * 18 * 3);
+      const veilColArr = new Float32Array((MAX_VEIL_SLICES - 1) * 18 * 3);
+      const veilAgeArr = new Float32Array((MAX_VEIL_SLICES - 1) * 18);
+      const veilGeo = new THREE.BufferGeometry();
+      veilGeo.setAttribute('position', new THREE.BufferAttribute(veilPosArr, 3));
+      veilGeo.setAttribute('color', new THREE.BufferAttribute(veilColArr, 3));
+      veilGeo.setAttribute('aAge', new THREE.BufferAttribute(veilAgeArr, 1));
+      veilGeo.setDrawRange(0, 0);
+
+      const veilMat = new THREE.ShaderMaterial({
+        vertexShader: `
+          attribute vec3 color; attribute float aAge;
+          varying vec3 vColor; varying float vAge;
+          void main() { vColor = color; vAge = aAge; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+        `,
+        fragmentShader: `
+          varying vec3 vColor; varying float vAge;
+          void main() {
+            float a = pow(max(0.0, 1.0 - vAge), 1.8) * 0.24;
+            if (a < 0.004) discard;
+            gl_FragColor = vec4(vColor, a);
+          }
+        `,
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending
+      });
+      const veilMesh = new THREE.Mesh(veilGeo, veilMat);
+      veilMesh.frustumCulled = false;
+      veilMesh.renderOrder = 4;
+      scene.add(veilMesh);
+
+      // Live Triangle Plane & Rim
+      const liveTriPos = new Float32Array(9);
+      const liveTriCol = new Float32Array([
+        STAR_META[0].color.r, STAR_META[0].color.g, STAR_META[0].color.b,
+        STAR_META[1].color.r, STAR_META[1].color.g, STAR_META[1].color.b,
+        STAR_META[2].color.r, STAR_META[2].color.g, STAR_META[2].color.b
+      ]);
+      const liveTriGeo = new THREE.BufferGeometry();
+      liveTriGeo.setAttribute('position', new THREE.BufferAttribute(liveTriPos, 3));
+      liveTriGeo.setAttribute('color', new THREE.BufferAttribute(liveTriCol, 3));
+      const liveTriMesh = new THREE.Mesh(liveTriGeo, new THREE.MeshBasicMaterial({
+        vertexColors: true, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+      }));
+      liveTriMesh.frustumCulled = false;
+      scene.add(liveTriMesh);
+
+      const liveEdgePos = new Float32Array(12);
+      const liveEdgeGeo = new THREE.BufferGeometry();
+      liveEdgeGeo.setAttribute('position', new THREE.BufferAttribute(liveEdgePos, 3));
+      const liveEdgeMat = new THREE.LineBasicMaterial({ color: 0x99d6ff, transparent: true, opacity: 0.55, depthWrite: false });
+      const liveEdgeLine = new THREE.Line(liveEdgeGeo, liveEdgeMat);
+      liveEdgeLine.frustumCulled = false;
+      scene.add(liveEdgeLine);
+
+      // Per-star Trails
+      const starTrails = STAR_META.map((m) => {
+        const pos = new Float32Array(TRAIL_LENGTH * 3);
+        const col = new Float32Array(TRAIL_LENGTH * 3);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        geo.setDrawRange(0, 0);
+        const line = new THREE.Line(geo, new THREE.LineBasicMaterial({
+          vertexColors: true, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false
+        }));
+        line.frustumCulled = false;
+        scene.add(line);
+        return { line, geo, pos, col, points: [] };
+      });
+
+      let veilHistory = [];
+      let veilSampleAccum = 0;
+
+      // =========================================================================
+      // 10. THREE-BODY RK4 PHYSICS + SOFT CONFINEMENT + TILT GRAVITY INTERFERENCE
+      // =========================================================================
+      const bodies = [
+        { m: 1.0, p: new THREE.Vector3(), v: new THREE.Vector3(), a: new THREE.Vector3() },
+        { m: 1.0, p: new THREE.Vector3(), v: new THREE.Vector3(), a: new THREE.Vector3() },
+        { m: 1.0, p: new THREE.Vector3(), v: new THREE.Vector3(), a: new THREE.Vector3() }
+      ];
+
+      const rkP = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const rkV = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const k1p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const k1v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const k2p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const k2v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const k3p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const k3v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const k4p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const k4v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const _diff = new THREE.Vector3();
+      const _tiltForce = new THREE.Vector3();
+
+      function computeAccelerations(posArr, accOut) {
+        const eps2 = state.softening * state.softening;
+        accOut[0].set(0, 0, 0); accOut[1].set(0, 0, 0); accOut[2].set(0, 0, 0);
+
+        // Pairwise Newtonian gravity
+        for (let i = 0; i < 3; i++) {
+          for (let j = i + 1; j < 3; j++) {
+            _diff.subVectors(posArr[j], posArr[i]);
+            const r2 = _diff.lengthSq() + eps2;
+            const invR3 = GRAVITY_G / (r2 * Math.sqrt(r2));
+            accOut[i].addScaledVector(_diff, bodies[j].m * invR3);
+            accOut[j].addScaledVector(_diff, -bodies[i].m * invR3);
+          }
+        }
+
+        // Smartphone Tilt Gravity Interference (horizontal component of device tilt)
+        const devUp = sensorFusion.deviceUp;
+        _tiltForce.set(devUp.x, 0, devUp.z).multiplyScalar(state.tiltGravityStrength * 0.45);
+
+        // Soft Confinement Potential inside Giant Celestial Sphere (R_CONFINEMENT = 3.45)
+        for (let i = 0; i < 3; i++) {
+          accOut[i].add(_tiltForce);
+          const r = posArr[i].length();
+          if (r > R_CONFINEMENT) {
+            const excess = r - R_CONFINEMENT;
+            const pull = (excess * excess * 2.4 + excess * 0.9) / r;
+            accOut[i].addScaledVector(posArr[i], -pull);
+          }
+          // Gentle repulsion from central Earth so stars don't collide with Earth
+          if (r < 0.65 && r > 1e-4) {
+            const push = (0.65 - r) * 1.8 / r;
+            accOut[i].addScaledVector(posArr[i], push);
+          }
+        }
+      }
+
+      const _comP = new THREE.Vector3(), _comV = new THREE.Vector3();
+      function stepRK4(h) {
+        for (let i = 0; i < 3; i++) { rkP[i].copy(bodies[i].p); k1p[i].copy(bodies[i].v); }
+        computeAccelerations(rkP, k1v);
+        for (let i = 0; i < 3; i++) bodies[i].a.copy(k1v[i]);
+
+        const h2 = h * 0.5;
+        for (let i = 0; i < 3; i++) { rkP[i].copy(bodies[i].p).addScaledVector(k1p[i], h2); rkV[i].copy(bodies[i].v).addScaledVector(k1v[i], h2); k2p[i].copy(rkV[i]); }
+        computeAccelerations(rkP, k2v);
+
+        for (let i = 0; i < 3; i++) { rkP[i].copy(bodies[i].p).addScaledVector(k2p[i], h2); rkV[i].copy(bodies[i].v).addScaledVector(k2v[i], h2); k3p[i].copy(rkV[i]); }
+        computeAccelerations(rkP, k3v);
+
+        for (let i = 0; i < 3; i++) { rkP[i].copy(bodies[i].p).addScaledVector(k3p[i], h); rkV[i].copy(bodies[i].v).addScaledVector(k3v[i], h); k4p[i].copy(rkV[i]); }
+        computeAccelerations(rkP, k4v);
+
+        const h6 = h / 6;
+        for (let i = 0; i < 3; i++) {
+          bodies[i].p.x += h6 * (k1p[i].x + 2 * k2p[i].x + 2 * k3p[i].x + k4p[i].x);
+          bodies[i].p.y += h6 * (k1p[i].y + 2 * k2p[i].y + 2 * k3p[i].y + k4p[i].y);
+          bodies[i].p.z += h6 * (k1p[i].z + 2 * k2p[i].z + 2 * k3p[i].z + k4p[i].z);
+
+          bodies[i].v.x += h6 * (k1v[i].x + 2 * k2v[i].x + 2 * k3v[i].x + k4v[i].x);
+          bodies[i].v.y += h6 * (k1v[i].y + 2 * k2v[i].y + 2 * k3v[i].y + k4v[i].y);
+          bodies[i].v.z += h6 * (k1v[i].z + 2 * k2v[i].z + 2 * k3v[i].z + k4v[i].z);
+
+          // Safety clamp strictly inside celestial sphere
+          const len = bodies[i].p.length();
+          if (len > R_SKY - 0.35) {
+            bodies[i].p.multiplyScalar((R_SKY - 0.35) / len);
+            bodies[i].v.multiplyScalar(0.85);
+          }
+        }
+      }
+
+      function recenterSystem() {
+        let tm = 0; _comP.set(0, 0, 0); _comV.set(0, 0, 0);
+        for (let i = 0; i < 3; i++) { tm += bodies[i].m; _comP.addScaledVector(bodies[i].p, bodies[i].m); _comV.addScaledVector(bodies[i].v, bodies[i].m); }
+        _comP.divideScalar(tm); _comV.divideScalar(tm);
+        for (let i = 0; i < 3; i++) { bodies[i].p.sub(_comP); bodies[i].v.sub(_comV); }
+      }
+
+      function updateOrbScales() {
+        for (let i = 0; i < 3; i++) {
+          const s = THREE.MathUtils.clamp(0.75 + 0.28 * Math.cbrt(bodies[i].m), 0.78, 1.25);
+          starOrbs[i].root.scale.set(s, s, s);
+        }
+      }
+
+      function loadPreset(key) {
+        state.preset = key;
+        state.simTime = 0;
+        state.softening = 0.22;
+
+        if (key === 'chaos3d') {
+          bodies[0].m = 1.05; bodies[1].m = 1.0; bodies[2].m = 0.95;
+          bodies[0].p.set(-2.35, 0.55, 0.85);
+          bodies[1].p.set(2.15, -0.72, 0.95);
+          bodies[2].p.set(0.20, 0.18, -1.85);
+          bodies[0].v.set(0.24, 0.42, -0.45);
+          bodies[1].v.set(-0.32, 0.32, 0.40);
+          bodies[2].v.set(0.08, -0.74, 0.05);
+        } else if (key === 'figure8') {
+          state.softening = 0.08;
+          bodies[0].m = 1.0; bodies[1].m = 1.0; bodies[2].m = 1.0;
+          const S = 2.45, vS = Math.sqrt(GRAVITY_G / S);
+          const rawP = [new THREE.Vector3(-0.97000436 * S, 0.24308753 * S, 0), new THREE.Vector3(0.97000436 * S, -0.24308753 * S, 0), new THREE.Vector3(0, 0, 0)];
+          const v3 = new THREE.Vector3(-0.93240737 * vS, -0.86473146 * vS, 0);
+          const rawV = [v3.clone().multiplyScalar(-0.5), v3.clone().multiplyScalar(-0.5), v3.clone()];
+          const eul = new THREE.Euler(0.45, 0.3, 0.15);
+          for (let i = 0; i < 3; i++) { bodies[i].p.copy(rawP[i]).applyEuler(eul); bodies[i].v.copy(rawV[i]).applyEuler(eul); }
+        } else if (key === 'binary') {
+          bodies[0].m = 1.25; bodies[1].m = 1.15; bodies[2].m = 0.65;
+          const rB = 0.9, vO = Math.sqrt(GRAVITY_G * (bodies[0].m + bodies[1].m) / (rB * 2)) * 0.52;
+          bodies[0].p.set(-rB - 0.4, 0.1, 0); bodies[1].p.set(rB - 0.4, -0.1, 0);
+          bodies[0].v.set(0, 0.15, vO); bodies[1].v.set(0, -0.15, -vO);
+          bodies[2].p.set(2.7, 1.4, -1.2); bodies[2].v.set(-0.2, -0.38, 0.56);
+        } else if (key === 'spiral') {
+          bodies[0].m = 1.0; bodies[1].m = 1.0; bodies[2].m = 1.0;
+          const R = 2.55;
+          for (let i = 0; i < 3; i++) {
+            const a = i * 2 * Math.PI / 3;
+            bodies[i].p.set(Math.cos(a) * R, i === 0 ? 0.7 : i === 1 ? -0.7 : 0, Math.sin(a) * R);
+            bodies[i].v.set(-Math.sin(a) * 0.54, i === 2 ? 0.38 : -0.19, Math.cos(a) * 0.54);
+          }
+        } else {
+          for (let i = 0; i < 3; i++) {
+            bodies[i].m = Number((0.75 + Math.random() * 0.65).toFixed(2));
+            const a = i * 2 * Math.PI / 3 + (Math.random() - 0.5) * 0.6;
+            const rad = 1.8 + Math.random() * 1.1;
+            const el = (Math.random() - 0.5) * 1.0;
+            bodies[i].p.set(Math.cos(a) * rad * Math.cos(el), Math.sin(el) * rad, Math.sin(a) * rad * Math.cos(el));
+            const tan = new THREE.Vector3(-bodies[i].p.z, 0, bodies[i].p.x).normalize();
+            bodies[i].v.copy(tan).multiplyScalar(0.5 + Math.random() * 0.35);
+            bodies[i].v.y += (Math.random() - 0.5) * 0.65;
+          }
+        }
+
+        recenterSystem();
+        veilHistory = [];
+        starTrails.forEach(tr => { tr.points.length = 0; tr.geo.setDrawRange(0, 0); });
+        for (let i = 0; i < 3; i++) {
+          document.getElementById(`slider-mass-${i}`).value = bodies[i].m.toFixed(2);
+          document.getElementById(`val-mass-${i}`).textContent = bodies[i].m.toFixed(1);
+        }
+        updateOrbScales();
+
+        document.getElementById('hud-preset-name').textContent = PRESET_LABELS[key] || 'ランダム軌道';
+        document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === key));
+      }
+
+      // =========================================================================
+      // 11. SENSOR FUSION (MAHONY QUATERNION FILTER) & VIRTUAL TILT
+      // =========================================================================
+      const sensorFusion = {
+        hasMotion: false, hasOrient: false, initialized: false,
+        q: new THREE.Quaternion(), intErr: new THREE.Vector3(),
+        accScreen: new THREE.Vector3(0, 0, 9.81), gyroScreen: new THREE.Vector3(),
+        lastMotionTs: 0, deviceUp: new THREE.Vector3(0, 1, 0)
+      };
+
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      function screenAngle() {
+        if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number') return window.screen.orientation.angle;
+        return typeof window.orientation === 'number' ? window.orientation : 0;
+      }
+      function toScreen(x, y, z, out) {
+        const a = ((screenAngle() % 360) + 360) % 360;
+        if (a === 90) out.set(-y, x, z);
+        else if (a === 270) out.set(y, -x, z);
+        else if (a === 180) out.set(-x, -y, z);
+        else out.set(x, y, z);
+        return out;
+      }
+
+      const _gMeas = new THREE.Vector3(), _gEst = new THREE.Vector3(), _err = new THREE.Vector3(), _om = new THREE.Vector3(), _dq = new THREE.Quaternion();
+      function fuseSensor(dt) {
+        const cdt = Math.min(Math.max(dt, 0.001), 0.05);
+        const mag = sensorFusion.accScreen.length();
+        if (mag > 0.5) {
+          _gMeas.copy(sensorFusion.accScreen).divideScalar(mag);
+          if (!sensorFusion.initialized) {
+            sensorFusion.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), _gMeas);
+            sensorFusion.initialized = true;
+          }
+        }
+        _gEst.set(0, 0, 1).applyQuaternion(sensorFusion.q.clone().invert());
+        const trust = THREE.MathUtils.clamp(1.0 - Math.abs(mag - 9.81) / 4.5, 0.08, 1.0);
+        _err.crossVectors(_gMeas, _gEst);
+        sensorFusion.intErr.addScaledVector(_err, 0.08 * trust * cdt).clampLength(0, 0.4);
+        _om.copy(sensorFusion.gyroScreen).addScaledVector(_err, 2.2 * trust).add(sensorFusion.intErr);
+
+        const q = sensorFusion.q;
+        const wx = _om.x * 0.5 * cdt, wy = _om.y * 0.5 * cdt, wz = _om.z * 0.5 * cdt;
+        _dq.set(q.w*wx + q.y*wz - q.z*wy, q.w*wy + q.z*wx - q.x*wz, q.w*wz + q.x*wy - q.y*wx, -q.x*wx - q.y*wy - q.z*wz);
+        q.x += _dq.x; q.y += _dq.y; q.z += _dq.z; q.w += _dq.w; q.normalize();
+
+        _gEst.set(0, 0, 1).applyQuaternion(sensorFusion.q.clone().invert()).normalize();
+        sensorFusion.deviceUp.set(_gEst.x, _gEst.z, -_gEst.y).normalize();
+      }
+
+      const _rAcc = new THREE.Vector3(), _rGyr = new THREE.Vector3();
+      function onMotion(e) {
+        const ag = e.accelerationIncludingGravity;
+        if (!ag || (ag.x === null && ag.y === null && ag.z === null)) return;
+        const s = isIOS ? -1 : 1;
+        toScreen((ag.x || 0) * s, (ag.y || 0) * s, (ag.z || 0) * s, _rAcc);
+        if (_rAcc.lengthSq() > 0.2) { sensorFusion.accScreen.copy(_rAcc); sensorFusion.hasMotion = true; }
+        const rr = e.rotationRate;
+        if (rr && rr.alpha !== null) {
+          const d2r = Math.PI / 180;
+          toScreen((rr.beta || 0) * d2r, (rr.gamma || 0) * d2r, (rr.alpha || 0) * d2r, _rGyr);
+          sensorFusion.gyroScreen.copy(_rGyr);
+        }
+        const now = performance.now();
+        if (sensorFusion.lastMotionTs > 0) fuseSensor((now - sensorFusion.lastMotionTs) / 1000);
+        sensorFusion.lastMotionTs = now;
+      }
+
+      function onOrient(e) {
+        if (e.beta === null || e.gamma === null) return;
+        sensorFusion.hasOrient = true;
+        if (!sensorFusion.hasMotion) {
+          const b = THREE.MathUtils.degToRad(THREE.MathUtils.clamp(e.beta, -89, 89));
+          const g = THREE.MathUtils.degToRad(THREE.MathUtils.clamp(e.gamma, -89, 89));
+          sensorFusion.deviceUp.set(Math.sin(g), Math.cos(g) * Math.cos(b), Math.sin(b) * Math.cos(g)).normalize();
+        }
+      }
+
+      function setSensorUI(active) {
+        state.sensorActive = active;
+        document.getElementById('sensor-hud-dot').className = active
+          ? 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_9px_#34c759]'
+          : 'w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_#4fd1ff]';
+        document.getElementById('sensor-hud-label').textContent = active ? 'センサー連動' : '仮想傾き';
+        document.getElementById('drawer-sensor-status').textContent = active ? '実機センサー稼働中' : '仮想傾きモード';
+        document.getElementById('btn-sensor-drawer').textContent = active ? '仮想に戻す' : 'センサー起動';
+        document.getElementById('demo-quick-bar').classList.toggle('hidden', active);
+      }
+
+      async function toggleTiltSensor() {
+        if (state.sensorActive) {
+          window.removeEventListener('devicemotion', onMotion);
+          window.removeEventListener('deviceorientation', onOrient);
+          sensorFusion.hasMotion = sensorFusion.hasOrient = sensorFusion.initialized = false;
+          setSensorUI(false);
+          showToast('仮想傾きモードに切り替えました', '#4fd1ff');
+          return;
+        }
+        try {
+          if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+            const res = await DeviceMotionEvent.requestPermission();
+            if (res !== 'granted') { showToast('センサー許可が得られませんでした', '#ffbe55'); return; }
+          }
+          if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+            await DeviceOrientationEvent.requestPermission().catch(() => {});
+          }
+          try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch (_) {}
+
+          sensorFusion.hasMotion = sensorFusion.hasOrient = sensorFusion.initialized = false;
+          sensorFusion.lastMotionTs = 0;
+          window.addEventListener('devicemotion', onMotion, { passive: true });
+          window.addEventListener('deviceorientation', onOrient, { passive: true });
+          showToast('傾きセンサーを検出中…', '#4fd1ff');
+          setTimeout(() => {
+            if (sensorFusion.hasMotion || sensorFusion.hasOrient) {
+              setSensorUI(true);
+              showToast('スマホ傾きセンサーと連動しました', '#34c759');
+            } else {
+              window.removeEventListener('devicemotion', onMotion);
+              window.removeEventListener('deviceorientation', onOrient);
+              setSensorUI(false);
+              showToast('センサー未検出のため仮想傾きモードで動作します', '#ffbe55');
+            }
+          }, 1300);
+        } catch (_) {
+          setSensorUI(false);
+          showToast('仮想傾きモードで動作します', '#ffbe55');
+        }
+      }
+
+      function updateDeviceUp(elapsedSec) {
+        if (state.sensorActive && (sensorFusion.hasMotion || sensorFusion.hasOrient)) {
+          return sensorFusion.deviceUp;
+        }
+        if (state.autoSway) {
+          state.virtualRollDeg = Math.sin(elapsedSec * 0.42) * 14.0;
+          state.virtualPitchDeg = Math.cos(elapsedSec * 0.33) * 11.0;
+          syncTiltPadUI(false);
+        }
+        const r = THREE.MathUtils.degToRad(state.virtualRollDeg);
+        const p = THREE.MathUtils.degToRad(state.virtualPitchDeg);
+        sensorFusion.deviceUp.set(Math.sin(r) * Math.cos(p), Math.cos(r) * Math.cos(p), Math.sin(p)).normalize();
+        return sensorFusion.deviceUp;
+      }
+
+      // =========================================================================
+      // 12. AR CAMERA MODE
+      // =========================================================================
+      const arVideo = document.getElementById('ar-video');
+      let arStream = null;
+      async function toggleAR() {
+        if (state.arOn) {
+          state.arOn = false;
+          document.body.classList.remove('ar-active');
+          skyDome.visible = true;
+          if (arStream) { arStream.getTracks().forEach(t => t.stop()); arStream = null; }
+          arVideo.srcObject = null;
+          document.getElementById('btn-ar').classList.remove('bg-emerald-500/30', 'border-emerald-400/60', 'text-emerald-200');
+          showToast('ARモードを終了しました', '#4fd1ff');
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('この環境ではARカメラを利用できません', '#ffbe55');
+          return;
+        }
+        try {
+          arStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+          arVideo.srcObject = arStream;
+          await arVideo.play().catch(() => {});
+          state.arOn = true;
+          document.body.classList.add('ar-active');
+          skyDome.visible = false;
+          document.getElementById('btn-ar').classList.add('bg-emerald-500/30', 'border-emerald-400/60', 'text-emerald-200');
+          showToast('ARカメラ上に天球水準儀を展開しました', '#34c759');
+        } catch (_) {
+          showToast('カメラへのアクセスを許可してください', '#ff4d7d');
+        }
+      }
+
+      // =========================================================================
+      // 13. UPDATE ORBS, CENTRAL DISC, RESONANCE WAVES & TELEMETRY
+      // =========================================================================
+      const _triN = new THREE.Vector3(), _accVec = new THREE.Vector3(), _tUp = new THREE.Vector3(), _wDown = new THREE.Vector3();
+      const _invQ = new THREE.Quaternion(), _locZ = new THREE.Vector3(), _worldUp = new THREE.Vector3(0, 1, 0);
+
+      function formatUnit(deg) {
+        if (state.unit === 'deg') return `${deg.toFixed(1)}°`;
+        if (Math.abs(deg) >= 89.5) return '—';
+        const v = Math.tan(THREE.MathUtils.degToRad(deg)) * (state.unit === 'pct' ? 100 : 1000);
+        return state.unit === 'pct' ? `${v.toFixed(1)}%` : `${Math.round(v)}mm/m`;
+      }
+
+      let hudAccum = 0;
+      function updateVisualsAndTelemetry(dt, elapsedSec) {
+        const deviceUp = updateDeviceUp(elapsedSec);
+        const activePlaneNormal = references.length > 0 ? references[references.length - 1].normal : deviceUp;
+
+        // Rotate Central Earth
+        earthMesh.rotation.y += dt * 0.25;
+
+        // 1. Central Disc Spring-Damper Sloshing
+        const kS = 70.0, cD = 2.0 * 0.32 * Math.sqrt(kS);
+        const sdt = Math.min(dt, 0.025);
+        centerSloshVel.x += (kS * (deviceUp.x - centerSloshNormal.x) - cD * centerSloshVel.x) * sdt;
+        centerSloshVel.y += (kS * (deviceUp.y - centerSloshNormal.y) - cD * centerSloshVel.y) * sdt;
+        centerSloshVel.z += (kS * (deviceUp.z - centerSloshNormal.z) - cD * centerSloshVel.z) * sdt;
+        centerSloshNormal.addScaledVector(centerSloshVel, sdt).normalize();
+
+        orientZToNormal(centerDiscGroup, centerSloshNormal);
+        _invQ.copy(centerDiscGroup.quaternion).invert();
+        _locZ.copy(_worldUp).applyQuaternion(_invQ);
+        const pLen = Math.hypot(_locZ.x, _locZ.y);
+        if (pLen > 1e-4) {
+          const slide = 0.42 + Math.tanh(pLen * 2.1) * (R_CENTER_DISC - 0.56);
+          centerBubble.position.set((_locZ.x / pLen) * slide, (_locZ.y / pLen) * slide, 0.03);
+        } else {
+          centerBubble.position.set(0, 0.42, 0.03);
+        }
+
+        // 2. Three-Body Triangle Plane Normal & Signed Angle Difference (-90°..+90°)
+        _e1.subVectors(bodies[1].p, bodies[0].p);
+        _e2.subVectors(bodies[2].p, bodies[0].p);
+        _triN.crossVectors(_e1, _e2);
+        const triArea2 = _triN.length();
+        if (triArea2 > 1e-4) {
+          _triN.divideScalar(triArea2);
+          const dotVal = THREE.MathUtils.clamp(_triN.dot(activePlaneNormal), -1, 1);
+          const unsignedDeg = THREE.MathUtils.radToDeg(Math.acos(Math.abs(dotVal)));
+          // Signed difference based on cross-product alignment with camera/world X
+          const sign = (dotVal >= 0 ? 1 : -1) * (_triN.x - activePlaneNormal.x >= 0 ? 1 : -1);
+          state.signedPlaneDiffDeg = unsignedDeg * sign;
+        } else {
+          state.signedPlaneDiffDeg = 90;
+        }
+
+        // Tilt & Reference Reading
+        state.tiltDeg = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(deviceUp.y, -1, 1)));
+        state.rollAxisDeg = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(deviceUp.x, -1, 1)));
+        state.pitchAxisDeg = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(deviceUp.z, -1, 1)));
+        state.readingDeg = references.length > 0
+          ? THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(deviceUp.dot(activePlaneNormal), -1, 1)))
+          : state.tiltDeg;
+
+        // Resonance Condition 1: Three-Body Plane vs Phone/Ref Plane within -5°..+5°
+        state.isRedResonant = triArea2 > 0.15 && Math.abs(state.signedPlaneDiffDeg) <= 5.0;
+        // Resonance Condition 2: Phone Level 0° (within 1.2°) or Target Angle (±0.5°)
+        state.isGreenResonant = state.targetDeg === null
+          ? state.tiltDeg <= 1.2
+          : Math.abs(state.readingDeg - state.targetDeg) <= 0.5;
+
+        state.redWave += ((state.isRedResonant ? 1 : 0) - state.redWave) * Math.min(1, dt * 4.5);
+        state.greenWave += ((state.isGreenResonant ? 1 : 0) - state.greenWave) * Math.min(1, dt * 4.5);
+
+        // Update SkyDome & Celestial Sphere Shaders
+        skyDomeMat.uniforms.uTime.value = elapsedSec;
+        skyDomeMat.uniforms.uRedWave.value = state.redWave;
+        skyDomeMat.uniforms.uGreenWave.value = state.greenWave;
+
+        celestialMat.uniforms.uTime.value = elapsedSec;
+        celestialMat.uniforms.uRedWave.value = state.redWave;
+        celestialMat.uniforms.uGreenWave.value = state.greenWave;
+
+        // Update Central Disc Rim & Bubble Color on Resonance
+        const em = new THREE.Color('#34c759'), cr = new THREE.Color('#ff4d7d'), cy = new THREE.Color('#4fd1ff');
+        centerDiscRimMat.color.copy(cy).lerp(cr, state.redWave).lerp(em, state.greenWave);
+        centerBubbleMat.emissive.copy(cy).lerp(cr, state.redWave).lerp(em, state.greenWave);
+
+        // Update Expanding 3D Ripple Rings from Earth Outward
+        rippleRings.forEach((rr) => {
+          const waveStrength = rr.isGreen ? state.greenWave : state.redWave;
+          if (waveStrength < 0.02) {
+            rr.mesh.visible = false;
+            return;
+          }
+          rr.mesh.visible = true;
+          const p = (elapsedSec * 0.42 + rr.phase) % 1.0;
+          const rad = R_EARTH + p * (R_SKY * 1.15);
+          rr.mesh.scale.set(rad, rad, 1);
+          orientZToNormal(rr.mesh, activePlaneNormal);
+          if (rr.isGreen) {
+            rr.mat.color.setHSL(0.38 + 0.06 * Math.sin(elapsedSec * 2 + rr.phase * 6), 0.85, 0.55);
+          } else {
+            // Reddish rainbow hue cycling
+            rr.mat.color.setHSL((0.94 + p * 0.18 + elapsedSec * 0.08) % 1.0, 0.92, 0.6);
+          }
+          rr.mat.opacity = Math.sin(p * Math.PI) * 0.52 * waveStrength;
+        });
+
+        // 3. Update 3 Spirit-Level Orbs
+        for (let i = 0; i < 3; i++) {
+          const orb = starOrbs[i], b = bodies[i];
+          orb.root.position.copy(b.p);
+          _accVec.copy(b.a);
+          const aLen = _accVec.length();
+          if (aLen > 1e-5) _accVec.multiplyScalar(Math.tanh(aLen * 0.65) * 0.35 / aLen);
+          _tUp.copy(deviceUp).add(_accVec).normalize();
+
+          orb.sloshVel.x += (kS * (_tUp.x - orb.sloshNormal.x) - cD * orb.sloshVel.x) * sdt;
+          orb.sloshVel.y += (kS * (_tUp.y - orb.sloshNormal.y) - cD * orb.sloshVel.y) * sdt;
+          orb.sloshVel.z += (kS * (_tUp.z - orb.sloshNormal.z) - cD * orb.sloshVel.z) * sdt;
+          orb.sloshNormal.addScaledVector(orb.sloshVel, sdt).normalize();
+
+          _wDown.copy(orb.sloshNormal).negate();
+          orb.clipPlane.setFromNormalAndCoplanarPoint(_wDown, orb.root.position);
+          orientZToNormal(orb.waterGroup, orb.sloshNormal);
+          orb.glassMat.uniforms.uTime.value = elapsedSec;
+
+          _invQ.copy(orb.waterGroup.quaternion).invert();
+          _locZ.copy(_worldUp).applyQuaternion(_invQ);
+          const pl = Math.hypot(_locZ.x, _locZ.y);
+          if (pl > 1e-4) {
+            const sr = Math.tanh(pl * 1.8) * BASE_ORB_RADIUS * 0.64;
+            orb.bubble.position.set((_locZ.x / pl) * sr, (_locZ.y / pl) * sr, 0.02);
+          } else {
+            orb.bubble.position.set(0, 0, 0.02);
+          }
+        }
+
+        // 4. Update HUD Telemetry (~12Hz)
+        hudAccum += dt;
+        if (hudAccum >= 0.08) {
+          hudAccum = 0;
+          const unitStr = state.unit === 'deg' ? '°' : state.unit === 'pct' ? '%' : 'mm/m';
+          const dispVal = state.unit === 'deg'
+            ? state.readingDeg.toFixed(1)
+            : (Math.abs(state.readingDeg) >= 89.5 ? '—' : (Math.tan(THREE.MathUtils.degToRad(state.readingDeg)) * (state.unit === 'pct' ? 100 : 1000)).toFixed(state.unit === 'pct' ? 1 : 0));
+
+          document.getElementById('hud-angle-label').textContent = references.length > 0 ? `基準${CIRC_NUMS[references.length - 1]}からの角度` : 'スマホ傾斜';
+          document.getElementById('hud-angle-val').textContent = dispVal;
+          document.getElementById('hud-angle-unit').textContent = unitStr;
+          document.getElementById('hud-axes-mini').textContent = `左右 ${state.rollAxisDeg.toFixed(1)}° · 前後 ${state.pitchAxisDeg.toFixed(1)}°`;
+
+          const sSign = state.signedPlaneDiffDeg >= 0 ? '+' : '';
+          document.getElementById('hud-plane-val').textContent = `${sSign}${state.signedPlaneDiffDeg.toFixed(1)}°`;
+          const pct = THREE.MathUtils.clamp(50 + (state.signedPlaneDiffDeg / 90) * 50, 2, 98);
+          document.getElementById('hud-plane-marker').style.left = `${pct}%`;
+
+          const card = document.getElementById('hud-left-card');
+          card.classList.toggle('res-crimson', state.isRedResonant);
+          card.classList.toggle('res-emerald', !state.isRedResonant && state.isGreenResonant);
+          document.getElementById('tag-crimson').classList.toggle('hidden', !state.isRedResonant);
+          document.getElementById('tag-crimson').classList.toggle('inline-flex', state.isRedResonant);
+          document.getElementById('tag-emerald').classList.toggle('hidden', !state.isGreenResonant);
+          document.getElementById('tag-emerald').classList.toggle('inline-flex', state.isGreenResonant);
+
+          // Earth Era Calculation (Solar Flux from 3 stars to central Earth at origin)
+          const d0 = bodies[0].p.length(), d1 = bodies[1].p.length(), d2 = bodies[2].p.length();
+          const flux = bodies[0].m / (d0 * d0 + 0.2) + bodies[1].m / (d1 * d1 + 0.2) + bodies[2].m / (d2 * d2 + 0.2);
+          const minD = Math.min(d0, d1, d2);
+          let eraKey, mainT, subT, dotC, txtC;
+          if (minD < 1.15 || flux > 1.85) {
+            eraKey = 'scorch'; mainT = '乱紀・灼熱'; subT = '太陽近接'; dotC = 'bg-rose-400'; txtC = 'text-rose-200';
+          } else if (flux < 0.42) {
+            eraKey = 'freeze'; mainT = '乱紀・極寒'; subT = '太陽遠離'; dotC = 'bg-sky-400'; txtC = 'text-sky-200';
+          } else if (Math.max(d0, d1, d2) / Math.max(0.2, minD) < 1.75) {
+            eraKey = 'stable'; mainT = '恒紀'; subT = '安定軌道'; dotC = 'bg-emerald-400'; txtC = 'text-emerald-200';
+          } else {
+            eraKey = 'chaos'; mainT = '乱紀'; subT = '重力カオス'; dotC = 'bg-amber-400'; txtC = 'text-amber-200';
+          }
+          if (eraKey !== state.lastEraKey) {
+            state.lastEraKey = eraKey;
+            document.getElementById('era-dot').className = `w-2 h-2 rounded-full ${dotC}`;
+            const el = document.getElementById('era-main');
+            el.textContent = mainT; el.className = `font-mincho text-xs font-semibold ${txtC}`;
+            document.getElementById('era-sub').textContent = subT;
+          }
+        }
+      }
+
+      // =========================================================================
+      // 14. UPDATE VEIL, TRAILS & ACTIVE SWEPT PRISM
+      // =========================================================================
+      function recordSamples() {
+        for (let i = 0; i < 3; i++) {
+          const tr = starTrails[i], p = bodies[i].p, last = tr.points[tr.points.length - 1];
+          if (!last || last.distanceToSquared(p) > 0.003) {
+            tr.points.push(p.clone());
+            if (tr.points.length > TRAIL_LENGTH) tr.points.shift();
+          }
+        }
+        if (veilSampleAccum >= 0.036) {
+          veilSampleAccum = 0;
+          veilHistory.unshift([bodies[0].p.clone(), bodies[1].p.clone(), bodies[2].p.clone()]);
+          if (veilHistory.length > MAX_VEIL_SLICES) veilHistory.pop();
+        }
+        if (prismSampleAccum >= 0.045 && references.length > 0) {
+          prismSampleAccum = 0;
+          const activeRef = references[references.length - 1];
+          if (activeRef.prism.active && activeRef.prism.slices.length < MAX_PRISM_SLICES) {
+            activeRef.prism.slices.push([bodies[0].p.clone(), bodies[1].p.clone(), bodies[2].p.clone()]);
+            rebuildPrismGeometry(activeRef.prism);
+          }
+        }
+      }
+
+      function updateTrailsAndVeil() {
+        // Star trails
+        for (let i = 0; i < 3; i++) {
+          const tr = starTrails[i];
+          tr.line.visible = state.showTrails;
+          if (!state.showTrails) continue;
+          const n = tr.points.length, c = STAR_META[i].color;
+          for (let k = 0; k < n; k++) {
+            const p = tr.points[k], f = Math.pow(k / Math.max(1, n - 1), 1.8);
+            tr.pos[k*3] = p.x; tr.pos[k*3+1] = p.y; tr.pos[k*3+2] = p.z;
+            tr.col[k*3] = c.r * f; tr.col[k*3+1] = c.g * f; tr.col[k*3+2] = c.b * f;
+          }
+          tr.geo.attributes.position.needsUpdate = true;
+          tr.geo.attributes.color.needsUpdate = true;
+          tr.geo.setDrawRange(0, n);
+        }
+
+        // Live Triangle
+        const showTri = state.veilMode !== 'off';
+        liveTriMesh.visible = showTri;
+        liveEdgeLine.visible = showTri;
+        if (showTri) {
+          const p0 = bodies[0].p, p1 = bodies[1].p, p2 = bodies[2].p;
+          liveTriPos[0]=p0.x; liveTriPos[1]=p0.y; liveTriPos[2]=p0.z;
+          liveTriPos[3]=p1.x; liveTriPos[4]=p1.y; liveTriPos[5]=p1.z;
+          liveTriPos[6]=p2.x; liveTriPos[7]=p2.y; liveTriPos[8]=p2.z;
+          liveTriGeo.attributes.position.needsUpdate = true;
+
+          liveEdgePos[0]=p0.x; liveEdgePos[1]=p0.y; liveEdgePos[2]=p0.z;
+          liveEdgePos[3]=p1.x; liveEdgePos[4]=p1.y; liveEdgePos[5]=p1.z;
+          liveEdgePos[6]=p2.x; liveEdgePos[7]=p2.y; liveEdgePos[8]=p2.z;
+          liveEdgePos[9]=p0.x; liveEdgePos[10]=p0.y; liveEdgePos[11]=p0.z;
+          liveEdgeGeo.attributes.position.needsUpdate = true;
+          liveEdgeMat.color.set(state.isRedResonant ? '#ff4d7d' : '#99d6ff');
+        }
+
+        // Veil Ribbon
+        veilMesh.visible = state.veilMode === 'veil';
+        if (veilMesh.visible && veilHistory.length >= 2) {
+          const segs = veilHistory.length - 1;
+          let vi = 0;
+          const edges = [[0, 1], [1, 2], [2, 0]];
+          for (let s = 0; s < segs; s++) {
+            const cur = veilHistory[s], nxt = veilHistory[s + 1];
+            const a0 = s / segs, a1 = (s + 1) / segs;
+            for (let e = 0; e < 3; e++) {
+              const iA = edges[e][0], iB = edges[e][1];
+              const cA = STAR_META[iA].color, cB = STAR_META[iB].color;
+              const verts = [
+                [cur[iA], cA, a0], [cur[iB], cB, a0], [nxt[iB], cB, a1],
+                [cur[iA], cA, a0], [nxt[iB], cB, a1], [nxt[iA], cA, a1]
+              ];
+              for (let k = 0; k < 6; k++) {
+                const [pt, col, age] = verts[k];
+                veilPosArr[vi*3] = pt.x; veilPosArr[vi*3+1] = pt.y; veilPosArr[vi*3+2] = pt.z;
+                veilColArr[vi*3] = col.r; veilColArr[vi*3+1] = col.g; veilColArr[vi*3+2] = col.b;
+                veilAgeArr[vi] = age;
+                vi++;
+              }
+            }
+          }
+          veilGeo.attributes.position.needsUpdate = true;
+          veilGeo.attributes.color.needsUpdate = true;
+          veilGeo.attributes.aAge.needsUpdate = true;
+          veilGeo.setDrawRange(0, vi);
+        }
+      }
+
+      // =========================================================================
+      // 15. CAMERA CONTROLS & SHORT-TAP REFERENCE TRIGGER
+      // =========================================================================
+      const cam = {
+        theta: 0.55, phi: 1.12, radius: 11.8,
+        tTheta: 0.55, tPhi: 1.12, tRadius: 11.8, zoomOff: 0,
+        lookAt: new THREE.Vector3(), tLookAt: new THREE.Vector3(),
+        dragging: false, moved: false, sx: 0, sy: 0, lx: 0, ly: 0, pinch: 0, lastAct: 0
+      };
+
+      function updateCamera(dt) {
+        if (state.focusTarget === 'all') {
+          cam.tLookAt.set(0, 0, 0);
+          cam.tRadius = THREE.MathUtils.clamp(11.8 + cam.zoomOff, 5.2, 26.0);
+        } else if (state.focusTarget === 'earth') {
+          cam.tLookAt.set(0, 0, 0);
+          cam.tRadius = THREE.MathUtils.clamp(3.6 + cam.zoomOff * 0.4, 1.4, 10.0);
+        } else {
+          const idx = Number(state.focusTarget);
+          cam.tLookAt.copy(bodies[idx].p);
+          cam.tRadius = THREE.MathUtils.clamp(2.3 + cam.zoomOff * 0.3, 1.1, 8.0);
+        }
+
+        if (state.autoRotate && !cam.dragging && (performance.now() - cam.lastAct) > 1200) {
+          cam.tTheta += dt * (state.focusTarget === 'all' ? 0.10 : 0.18);
+        }
+        cam.tPhi = THREE.MathUtils.clamp(cam.tPhi, 0.14, Math.PI - 0.14);
+
+        const d = Math.min(1, dt * 7.5);
+        cam.theta += (cam.tTheta - cam.theta) * d;
+        cam.phi += (cam.tPhi - cam.phi) * d;
+        cam.radius += (cam.tRadius - cam.radius) * d;
+        cam.lookAt.lerp(cam.tLookAt, Math.min(1, dt * 8.5));
+
+        const sp = Math.sin(cam.phi);
+        camera.position.set(
+          cam.lookAt.x + cam.radius * sp * Math.sin(cam.theta),
+          cam.lookAt.y + cam.radius * Math.cos(cam.phi),
+          cam.lookAt.z + cam.radius * sp * Math.cos(cam.theta)
+        );
+        camera.lookAt(cam.lookAt);
+      }
+
+      const dom = renderer.domElement;
+      dom.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        cam.dragging = true; cam.moved = false;
+        cam.sx = cam.lx = e.clientX; cam.sy = cam.ly = e.clientY;
+        cam.lastAct = performance.now();
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!cam.dragging) return;
+        const dx = e.clientX - cam.lx, dy = e.clientY - cam.ly;
+        if (!cam.moved && Math.hypot(e.clientX - cam.sx, e.clientY - cam.sy) > 8) cam.moved = true;
+        cam.lx = e.clientX; cam.ly = e.clientY;
+        if (!cam.moved) return;
+
+        if (!state.sensorActive && state.dragMode === 'tilt') {
+          setAutoSway(false);
+          state.virtualRollDeg = THREE.MathUtils.clamp(state.virtualRollDeg + dx * 0.22, -45, 45);
+          state.virtualPitchDeg = THREE.MathUtils.clamp(state.virtualPitchDeg + dy * 0.22, -45, 45);
+          syncTiltPadUI(true);
+        } else {
+          cam.tTheta -= dx * 0.0065;
+          cam.tPhi -= dy * 0.0065;
+        }
+        cam.lastAct = performance.now();
+      });
+      window.addEventListener('pointerup', (e) => {
+        if (cam.dragging && !cam.moved && e.target === dom) {
+          addReferenceAndPrism();
+        }
+        cam.dragging = false;
+      });
+      dom.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        cam.zoomOff = THREE.MathUtils.clamp(cam.zoomOff + e.deltaY * 0.007, -6.5, 14.0);
+        cam.lastAct = performance.now();
+      }, { passive: false });
+
+      dom.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          cam.dragging = false; cam.moved = true;
+          cam.pinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        }
+      }, { passive: true });
+      dom.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2) {
+          const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+          if (cam.pinch > 0) cam.zoomOff = THREE.MathUtils.clamp(cam.zoomOff + (cam.pinch - dist) * 0.03, -6.5, 14.0);
+          cam.pinch = dist;
+        }
+      }, { passive: true });
+      dom.addEventListener('touchend', () => { cam.pinch = 0; }, { passive: true });
+
+      // =========================================================================
+      // 16. UI BINDINGS
+      // =========================================================================
+      function syncTiltPadUI(updateSliders) {
+        document.getElementById('val-roll').textContent = `${state.virtualRollDeg.toFixed(1)}°`;
+        document.getElementById('val-pitch').textContent = `${state.virtualPitchDeg.toFixed(1)}°`;
+        if (updateSliders || document.getElementById('settings-drawer').classList.contains('open')) {
+          document.getElementById('slider-roll').value = state.virtualRollDeg.toFixed(1);
+          document.getElementById('slider-pitch').value = state.virtualPitchDeg.toFixed(1);
+        }
+        const puck = document.getElementById('tilt-pad-puck');
+        let nx = THREE.MathUtils.clamp(state.virtualRollDeg / 45, -1, 1);
+        let ny = THREE.MathUtils.clamp(state.virtualPitchDeg / 45, -1, 1);
+        const m = Math.hypot(nx, ny); if (m > 1) { nx /= m; ny /= m; }
+        puck.style.left = `${50 + nx * 42}%`;
+        puck.style.top = `${50 + ny * 42}%`;
+        puck.classList.toggle('level-glow', Math.hypot(state.virtualRollDeg, state.virtualPitchDeg) <= 1.2);
+      }
+
+      function setAutoSway(on) {
+        state.autoSway = on;
+        const sw = document.getElementById('toggle-auto-sway');
+        sw.classList.toggle('active', on);
+        sw.setAttribute('aria-checked', String(on));
+      }
+
+      function matchThreeBodyPlane() {
+        _e1.subVectors(bodies[1].p, bodies[0].p);
+        _e2.subVectors(bodies[2].p, bodies[0].p);
+        _triN.crossVectors(_e1, _e2);
+        if (_triN.lengthSq() < 1e-5) return;
+        _triN.normalize();
+        if (_triN.y < 0) _triN.negate();
+        setAutoSway(false);
+        state.virtualPitchDeg = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(_triN.z, -1, 1))), -45, 45);
+        state.virtualRollDeg = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.atan2(_triN.x, Math.max(0.05, _triN.y))), -45, 45);
+        syncTiltPadUI(true);
+        showToast('仮想傾きを三体平面へ同期しました (±5°赤虹共鳴)', '#ff4d7d');
+      }
+
+      function bindUI() {
+        document.getElementById('btn-sensor-hud').addEventListener('click', toggleTiltSensor);
+        document.getElementById('btn-sensor-drawer').addEventListener('click', toggleTiltSensor);
+        document.getElementById('btn-ar').addEventListener('click', toggleAR);
+
+        // Quick Demo Helpers
+        document.getElementById('btn-drag-mode').addEventListener('click', (e) => {
+          state.dragMode = state.dragMode === 'orbit' ? 'tilt' : 'orbit';
+          e.currentTarget.textContent = state.dragMode === 'orbit' ? 'ドラッグ: 視点回転' : 'ドラッグ: 仮想傾き';
+        });
+        document.getElementById('btn-quick-flat').addEventListener('click', () => {
+          setAutoSway(false); state.virtualRollDeg = 0; state.virtualPitchDeg = 0; syncTiltPadUI(true);
+          showToast('水平 0.0° に設定しました (緑色波紋共鳴)', '#34c759');
+        });
+        document.getElementById('btn-quick-match').addEventListener('click', matchThreeBodyPlane);
+        document.getElementById('btn-drawer-match').addEventListener('click', matchThreeBodyPlane);
+        document.getElementById('btn-tilt-reset').addEventListener('click', () => {
+          setAutoSway(false); state.virtualRollDeg = 0; state.virtualPitchDeg = 0; syncTiltPadUI(true);
+        });
+
+        // References & Prisms
+        document.getElementById('btn-add-ref').addEventListener('click', addReferenceAndPrism);
+        document.getElementById('btn-ref-undo').addEventListener('click', popReference);
+        document.getElementById('btn-ref-clear').addEventListener('click', clearReferences);
+
+        // Zen Mode
+        const btnZenRes = document.getElementById('btn-zen-restore');
+        const setZen = (on) => {
+          state.zenMode = on;
+          document.body.classList.toggle('zen-mode', on);
+          btnZenRes.style.opacity = on ? '1' : '0';
+          btnZenRes.style.pointerEvents = on ? 'auto' : 'none';
+          if (on) closeDrawer();
+        };
+        document.getElementById('btn-zen').addEventListener('click', () => setZen(true));
+        btnZenRes.addEventListener('click', () => setZen(false));
+
+        // Focus Buttons
+        document.querySelectorAll('.focus-btn').forEach(b => b.addEventListener('click', () => {
+          state.focusTarget = b.dataset.focus;
+          cam.zoomOff = 0;
+          document.querySelectorAll('.focus-btn').forEach(o => o.classList.remove('active'));
+          b.classList.add('active');
+        }));
+
+        // Play / Pause
+        document.getElementById('btn-play-pause').addEventListener('click', () => {
+          state.playing = !state.playing;
+          document.getElementById('icon-pause').classList.toggle('hidden', !state.playing);
+          document.getElementById('icon-play').classList.toggle('hidden', state.playing);
+          document.getElementById('label-play-pause').textContent = state.playing ? '一時停止' : '再生';
+        });
+
+        // Veil Cycle
+        document.getElementById('btn-veil-cycle').addEventListener('click', () => {
+          const order = ['veil', 'plane', 'off'];
+          state.veilMode = order[(order.indexOf(state.veilMode) + 1) % 3];
+          document.getElementById('label-veil-mode').textContent = { veil: 'ヴェール', plane: 'プリズム', off: 'オフ' }[state.veilMode];
+        });
+
+        document.getElementById('btn-regen').addEventListener('click', () => {
+          loadPreset('random');
+          showToast('新しい3Dカオス軌道を生成しました', '#ff4d7d');
+        });
+
+        // Settings Drawer
+        const drawer = document.getElementById('settings-drawer'), bd = document.getElementById('settings-backdrop');
+        function openDrawer() { drawer.classList.add('open'); bd.classList.add('open'); syncTiltPadUI(true); }
+        function closeDrawer() { drawer.classList.remove('open'); bd.classList.remove('open'); }
+        document.getElementById('btn-open-settings').addEventListener('click', openDrawer);
+        document.getElementById('btn-close-settings').addEventListener('click', closeDrawer);
+        bd.addEventListener('click', closeDrawer);
+
+        // Units & Target Angle
+        document.querySelectorAll('[data-unit]').forEach(b => b.addEventListener('click', () => {
+          state.unit = b.dataset.unit;
+          document.querySelectorAll('[data-unit]').forEach(o => o.classList.toggle('active', o === b));
+          renderReferenceChips();
+        }));
+        const tIn = document.getElementById('input-target-deg');
+        tIn.addEventListener('input', () => {
+          const v = parseFloat(tIn.value);
+          state.targetDeg = isFinite(v) ? THREE.MathUtils.clamp(Math.abs(v), 0, 89) : null;
+        });
+        document.getElementById('btn-target-clear').addEventListener('click', () => {
+          tIn.value = ''; state.targetDeg = null;
+        });
+
+        // 2D Tilt Pad
+        const pad = document.getElementById('tilt-pad');
+        let padDrag = false;
+        const applyPad = (cx, cy) => {
+          const r = pad.getBoundingClientRect();
+          let dx = (cx - (r.left + r.width / 2)) / (r.width * 0.42);
+          let dy = (cy - (r.top + r.height / 2)) / (r.height * 0.42);
+          const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+          setAutoSway(false);
+          state.virtualRollDeg = dx * 45;
+          state.virtualPitchDeg = dy * 45;
+          syncTiltPadUI(true);
+        };
+        pad.addEventListener('pointerdown', (e) => { e.stopPropagation(); padDrag = true; applyPad(e.clientX, e.clientY); });
+        window.addEventListener('pointermove', (e) => { if (padDrag) applyPad(e.clientX, e.clientY); });
+        window.addEventListener('pointerup', () => { padDrag = false; });
+
+        // Sliders
+        document.getElementById('slider-roll').addEventListener('input', e => { setAutoSway(false); state.virtualRollDeg = parseFloat(e.target.value); syncTiltPadUI(false); });
+        document.getElementById('slider-pitch').addEventListener('input', e => { setAutoSway(false); state.virtualPitchDeg = parseFloat(e.target.value); syncTiltPadUI(false); });
+        document.getElementById('slider-tilt-grav').addEventListener('input', e => {
+          state.tiltGravityStrength = parseFloat(e.target.value);
+          document.getElementById('val-tilt-grav').textContent = state.tiltGravityStrength.toFixed(2);
+        });
+        document.getElementById('slider-speed').addEventListener('input', e => {
+          state.simSpeed = parseFloat(e.target.value);
+          document.getElementById('val-speed').textContent = `${state.simSpeed.toFixed(1)}x`;
+        });
+        for (let i = 0; i < 3; i++) {
+          document.getElementById(`slider-mass-${i}`).addEventListener('input', e => {
+            bodies[i].m = parseFloat(e.target.value);
+            document.getElementById(`val-mass-${i}`).textContent = bodies[i].m.toFixed(1);
+            updateOrbScales();
+          });
+        }
+
+        // Presets
+        document.querySelectorAll('.preset-btn').forEach(b => b.addEventListener('click', () => {
+          loadPreset(b.dataset.preset);
+          showToast(`プリセット「${PRESET_LABELS[b.dataset.preset]}」を読み込みました`, '#4fd1ff');
+        }));
+
+        // Switches
+        const bindSw = (id, get, set) => {
+          const el = document.getElementById(id);
+          el.addEventListener('click', () => { const n = !get(); set(n); el.classList.toggle('active', n); el.setAttribute('aria-checked', String(n)); });
+        };
+        bindSw('toggle-auto-sway', () => state.autoSway, v => state.autoSway = v);
+        bindSw('toggle-trails', () => state.showTrails, v => state.showTrails = v);
+        bindSw('toggle-auto-rotate', () => state.autoRotate, v => state.autoRotate = v);
+      }
+
+      // =========================================================================
+      // 17. RESIZE & MAIN 60FPS ANIMATION LOOP
+      // =========================================================================
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      let lastTs = 0, physAcc = 0;
+      const SUBSTEP = 0.004;
+
+      function animate(nowMs) {
+        requestAnimationFrame(animate);
+        const dt = lastTs ? Math.min((nowMs - lastTs) / 1000, 0.05) : 0.016;
+        lastTs = nowMs;
+        const elapsedSec = nowMs * 0.001;
+
+        if (state.playing) {
+          const sdt = dt * state.simSpeed;
+          physAcc += sdt;
+          veilSampleAccum += sdt;
+          prismSampleAccum += sdt;
+          let guard = 0;
+          while (physAcc >= SUBSTEP && guard < 18) {
+            stepRK4(SUBSTEP);
+            state.simTime += SUBSTEP;
+            physAcc -= SUBSTEP;
+            guard++;
+          }
+          recordSamples();
+        }
+
+        starfieldGroup.rotation.y += dt * 0.006;
+        updateVisualsAndTelemetry(dt, elapsedSec);
+        updateTrailsAndVeil();
+        updateCamera(dt);
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('load', () => {
+        try {
+          bindUI();
+          loadPreset('chaos3d');
+          syncTiltPadUI(true);
+          requestAnimationFrame(animate);
+        } catch (err) {
+          console.error(err);
+          showToast('初期化エラーが発生しました', '#ff4d7d');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
